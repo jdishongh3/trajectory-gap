@@ -153,12 +153,12 @@ def run_interactive(port: int = 8787) -> None:
         taint_source_summary="Signed Control Plane operator workflow",
     )
     srv = create_relay_http_server(store, host="127.0.0.1", port=port)
-    print(f"==> TrajectoryGate Demo Console live at: http://127.0.0.1:{port}/console")
-    print("    Open the URL in your browser (or Antigravity Browser subagent) to approve/block live commits.")
+    print(f"==> TrajectoryGate Demo Console live at: http://127.0.0.1:{port}/console", flush=True)
+    print("    Open the URL in your browser (or Antigravity Browser subagent) to approve/block live commits.", flush=True)
     try:
-        while True:
-            time.sleep(0.5)
+        srv.serve_forever()
     except KeyboardInterrupt:
+        srv.shutdown()
         srv.server_close()
 
 
