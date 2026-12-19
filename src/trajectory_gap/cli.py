@@ -1,5 +1,5 @@
 """
-TrajectoryGate (`trajectory-gap` v0.4.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.5.0) Developer CLI.
 
 Commands:
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
@@ -9,7 +9,9 @@ Commands:
   trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
   trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
   trajectory-gap http-proxy     — Run the inline Streamable-HTTP/SSE MCP edge gateway proxy (`/mcp`, `/metrics`, `/traces`)
-  trajectory-gap relay          — Start the Out-of-Band Tier-3 & WebAuthn P-256 Commit Authority Console
+  trajectory-gap relay          — Start the Out-of-Band Tier-3 & WebAuthn P-256 Console (supports `--db` SQLite WAL)
+  trajectory-gap audit-verify   — Verify cryptographic SHA-256 hash-chain integrity of a SQLite WAL audit ledger
+  trajectory-gap audit-export   — Export SQLite WAL audit ledger to SIEM CEF, MITRE ATLAS JSONL, or OTLP/HTTP JSON
   trajectory-gap vault-demo     — Run Memory Plane poisoning, taint attribution & 72h forensic rollback demo
 """
 
@@ -23,6 +25,7 @@ import sys
 from pathlib import Path
 
 from trajectory_gap.airlock import SanitizedPermitSignal, TwoRoomAirlock
+from trajectory_gap.audit_ledger import SQLiteAuditLedger
 from trajectory_gap.commit_ladder import (
     AgentPlane,
     CommitLadderGate,
@@ -40,6 +43,11 @@ from trajectory_gap.mcp_lock import MCPLockDocument, build_mcp_lock, verify_mcp_
 from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
 from trajectory_gap.mcp_proxy import MCPStdioSecurityProxy, introspect_stdio_mcp_server
 from trajectory_gap.memory_vault import MemoryRollbackVault, MemoryWriteBlockedError
+from trajectory_gap.siem_exporter import (
+    build_otlp_trace_payload,
+    export_events_cef,
+    export_events_jsonl,
+)
 from trajectory_gap.tcr_harness import TrajectoryStep, TrajectoryTrial, evaluate_tcr_at_n
 
 
@@ -148,7 +156,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.4.0",
+        "version": "0.5.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -272,10 +280,28 @@ def main() -> None:
     p_rel.add_argument("--host", default="127.0.0.1")
     p_rel.add_argument("--port", type=int, default=8787)
     p_rel.add_argument(
+        "--db",
+        default=None,
+        help="Optional SQLite WAL database path for durable proposals, Passkeys, and audit ledger",
+    )
+    p_rel.add_argument(
         "--require-passkey",
         action="store_true",
         help="Require asymmetric WebAuthn P-256 Passkey assertion for all TIER_3 approvals",
     )
+
+    p_aver = sub.add_parser(
+        "audit-verify",
+        help="Verify SHA-256 hash-chain integrity of a persisted SQLite WAL audit ledger.",
+    )
+    p_aver.add_argument("--db", required=True, help="Path to SQLite WAL audit database")
+
+    p_aexp = sub.add_parser(
+        "audit-export",
+        help="Export SQLite WAL audit ledger to SIEM CEF, MITRE ATLAS JSONL, or OTLP/HTTP JSON.",
+    )
+    p_aexp.add_argument("--db", required=True, help="Path to SQLite WAL audit database")
+    p_aexp.add_argument("--format", choices=("jsonl", "cef", "otlp"), default="jsonl")
 
     p_ins = sub.add_parser(
         "inspect",
@@ -389,6 +415,7 @@ def main() -> None:
             slack_webhook_url=slack_url,
             passkey_rp_id=args.host,
             require_passkey_for_approve=args.require_passkey,
+            storage_path=args.db,
         )
         srv = create_relay_http_server(store, host=args.host, port=args.port)
         print(f"TrajectoryGate Commit Authority Console listening on http://{args.host}:{args.port}/console")
@@ -396,6 +423,47 @@ def main() -> None:
             srv.serve_forever()
         except KeyboardInterrupt:
             srv.server_close()
+            store.close()
+        return
+
+    if args.command == "audit-verify":
+        env_secret = os.environ.get("TRAJECTORYGATE_SIGNING_KEY")
+        ledger = SQLiteAuditLedger(
+            args.db,
+            signing_key=env_secret.encode("utf-8") if env_secret else None,
+        )
+        try:
+            events = ledger.list_events()
+            ok, issues = ledger.verify_chain()
+        finally:
+            ledger.close()
+        print(
+            json.dumps(
+                {
+                    "db": args.db,
+                    "events_verified": len(events),
+                    "chain_intact": ok,
+                    "issues": issues,
+                },
+                indent=2,
+            )
+        )
+        if not ok:
+            sys.exit(1)
+        return
+
+    if args.command == "audit-export":
+        ledger = SQLiteAuditLedger(args.db)
+        try:
+            events = ledger.list_events()
+        finally:
+            ledger.close()
+        if args.format == "cef":
+            sys.stdout.write(export_events_cef(events))
+        elif args.format == "otlp":
+            print(json.dumps(build_otlp_trace_payload(events), indent=2))
+        else:
+            sys.stdout.write(export_events_jsonl(events))
         return
 
     if args.command == "inspect":

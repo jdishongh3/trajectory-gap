@@ -21,11 +21,13 @@ import urllib.request
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from trajectory_gap.audit_ledger import SQLiteAuditLedger
 from trajectory_gap.commit_ladder import (
     AgentPlane,
     CommitLadderGate,
@@ -38,6 +40,11 @@ from trajectory_gap.passkey_auth import (
     PasskeyRegistry,
     WebAuthnAssertionPayload,
     compute_commit_challenge,
+)
+from trajectory_gap.siem_exporter import (
+    build_otlp_trace_payload,
+    export_events_cef,
+    export_events_jsonl,
 )
 
 _ACTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
@@ -105,7 +112,11 @@ class PendingCommitRecord(BaseModel):
 
 
 class CommitRelayStore:
-    """Thread-safe Commit Authority state store backed by `CommitLadderGate` and `PasskeyRegistry`."""
+    """
+    Thread-safe Commit Authority state store backed by `CommitLadderGate`, `PasskeyRegistry`,
+    and a hash-chained `SQLiteAuditLedger` (`:memory:` by default, or crash-safe WAL file via
+    `storage_path`).
+    """
 
     def __init__(
         self,
@@ -115,9 +126,17 @@ class CommitRelayStore:
         passkey_registry: PasskeyRegistry | None = None,
         passkey_rp_id: str = "127.0.0.1",
         require_passkey_for_approve: bool = False,
+        storage_path: str | Path | None = None,
+        ledger: SQLiteAuditLedger | None = None,
     ) -> None:
         self._gate = CommitLadderGate(signing_key=signing_key)
-        self._passkey_registry = passkey_registry or PasskeyRegistry(rp_id=passkey_rp_id)
+        self._ledger = ledger or SQLiteAuditLedger(
+            storage_path if storage_path is not None else ":memory:",
+            signing_key=signing_key,
+        )
+        self._passkey_registry = passkey_registry or PasskeyRegistry(
+            rp_id=passkey_rp_id, ledger=self._ledger
+        )
         self._require_passkey_for_approve = require_passkey_for_approve
         if slack_webhook_url:
             ssrf_issues = audit_endpoint_ssrf(slack_webhook_url)
@@ -127,10 +146,17 @@ class CommitRelayStore:
         self._slack_webhook_url = slack_webhook_url
         self._lock = threading.Lock()
         self._records: dict[str, PendingCommitRecord] = {}
+        for raw_json in self._ledger.load_all_proposals():
+            rec = PendingCommitRecord.model_validate_json(raw_json)
+            self._records[rec.action_id] = rec
 
     @property
     def gate(self) -> CommitLadderGate:
         return self._gate
+
+    @property
+    def ledger(self) -> SQLiteAuditLedger:
+        return self._ledger
 
     @property
     def passkey_registry(self) -> PasskeyRegistry:
@@ -139,6 +165,9 @@ class CommitRelayStore:
     @property
     def require_passkey_for_approve(self) -> bool:
         return self._require_passkey_for_approve
+
+    def close(self) -> None:
+        self._ledger.close()
 
     def submit_proposal(
         self,
@@ -182,7 +211,20 @@ class CommitRelayStore:
                 raise FileExistsError(
                     f"Duplicate action_id cannot overwrite existing audit record: {action_id}"
                 )
+            self._ledger.insert_proposal(
+                action_id, rec.model_dump_json(), rec.created_at_utc, rec.status
+            )
             self._records[action_id] = rec
+            self._ledger.append_event(
+                event_type="PROPOSAL_SUBMITTED",
+                severity="MEDIUM" if rec.tainted else "INFO",
+                actor="agent-runtime",
+                action_id=rec.action_id,
+                tool_name=rec.tool_name,
+                atlas_technique="AML.T0048",
+                detail=f"Tier {int(rec.tier)} proposal staged ({rec.taint_source_summary})",
+                metadata={"parameter_digest": rec.parameter_digest, "tainted": rec.tainted},
+            )
 
         if self._slack_webhook_url:
             self._notify_slack(rec)
@@ -217,6 +259,14 @@ class CommitRelayStore:
 
             if approve:
                 if self._require_passkey_for_approve and webauthn_assertion is None:
+                    self._ledger.append_event(
+                        event_type="PASSKEY_FAILED",
+                        severity="HIGH",
+                        actor=reviewer,
+                        action_id=action_id,
+                        tool_name=existing.tool_name,
+                        detail="Rejected TIER_3 approval missing mandatory WebAuthn P-256 Passkey",
+                    )
                     raise PermissionError(
                         "WebAuthn P-256 Passkey assertion is required to approve this commit"
                     )
@@ -227,6 +277,14 @@ class CommitRelayStore:
                         expected_origin=expected_origin,
                     )
                     if not res.verified:
+                        self._ledger.append_event(
+                            event_type="PASSKEY_FAILED",
+                            severity="HIGH",
+                            actor=reviewer,
+                            action_id=action_id,
+                            tool_name=existing.tool_name,
+                            detail=res.reason,
+                        )
                         raise PermissionError(res.reason)
                     effective_reviewer = res.operator_name or reviewer
                     cred_id = res.credential_id
@@ -259,7 +317,22 @@ class CommitRelayStore:
                     or ("Parameter-bound HMAC minted" if approve else "Quarantined by operator"),
                 }
             )
+            self._ledger.update_proposal(action_id, updated.model_dump_json(), updated.status)
             self._records[action_id] = updated
+            self._ledger.append_event(
+                event_type="COMMIT_APPROVED" if approve else "COMMIT_REJECTED",
+                severity="INFO" if approve else "HIGH",
+                actor=effective_reviewer,
+                action_id=updated.action_id,
+                tool_name=updated.tool_name,
+                atlas_technique="AML.T0051" if not approve else "AML.T0048",
+                detail=updated.decision_note,
+                metadata={
+                    "auth_method": auth_method,
+                    "passkey_credential_id": cred_id,
+                    "parameter_digest": updated.parameter_digest,
+                },
+            )
             return copy.deepcopy(updated)
 
     def verify_execution(
@@ -281,11 +354,34 @@ class CommitRelayStore:
             rec = self._records.get(action_id)
             if rec is None:
                 return False, "Action ID not registered in Commit Relay"
-            if rec.status == "EXECUTED":
+            if rec.status == "EXECUTED" or (
+                rec.approval_token and self._ledger.is_token_consumed(rec.approval_token)
+            ):
+                self._ledger.append_event(
+                    event_type="REPLAY_BLOCKED",
+                    severity="CRITICAL",
+                    actor="agent-runtime",
+                    action_id=rec.action_id,
+                    tool_name=rec.tool_name,
+                    detail="Approved commit already executed (durable single-use replay blocked)",
+                )
                 return False, "Approved commit already executed (single-use replay blocked)"
             if rec.status != "APPROVED" or not rec.approval_token:
                 return False, f"Commit not approved (status={rec.status})"
             if not hmac.compare_digest(live_digest, rec.parameter_digest):
+                self._ledger.append_event(
+                    event_type="TOCTOU_BLOCKED",
+                    severity="CRITICAL",
+                    actor="agent-runtime",
+                    action_id=rec.action_id,
+                    tool_name=rec.tool_name,
+                    atlas_technique="AML.T0051.001",
+                    detail="TOCTOU parameter digest mismatch against approved proposal",
+                    metadata={
+                        "expected_digest": rec.parameter_digest,
+                        "live_digest": live_digest,
+                    },
+                )
                 return False, "TOCTOU parameter digest mismatch against approved proposal"
 
             proposed = ProposedAction(
@@ -303,8 +399,22 @@ class CommitRelayStore:
             verdict = self._gate.evaluate(proposed, prov)
             if verdict.allowed:
                 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                self._records[action_id] = rec.model_copy(
+                executed_rec = rec.model_copy(
                     update={"status": "EXECUTED", "executed_at_utc": now}
+                )
+                self._ledger.mark_token_consumed(rec.approval_token)
+                self._ledger.update_proposal(
+                    action_id, executed_rec.model_dump_json(), executed_rec.status
+                )
+                self._records[action_id] = executed_rec
+                self._ledger.append_event(
+                    event_type="COMMIT_EXECUTED",
+                    severity="INFO",
+                    actor=rec.reviewer or "security-operator",
+                    action_id=rec.action_id,
+                    tool_name=rec.tool_name,
+                    detail=verdict.reason,
+                    metadata={"parameter_digest": live_digest, "auth_method": rec.auth_method},
                 )
             return verdict.allowed, verdict.reason
 
@@ -719,28 +829,73 @@ def create_relay_http_server(
                         HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
                     )
                     return
-                cred_id = body.get("credential_id")
                 op_name = body.get("operator_name")
+                att_b64 = body.get("attestation_object_b64url")
+                cred_id = body.get("credential_id")
                 pub_b64 = body.get("public_key_sec1_b64url")
-                if not all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "credential_id_operator_name_and_public_key_required"},
-                    )
-                    return
                 try:
-                    cred = store.passkey_registry.register_credential(
-                        credential_id=cred_id,
-                        operator_name=op_name,
-                        public_key_sec1_b64url=pub_b64,
-                    )
+                    if isinstance(att_b64, str) and att_b64 and isinstance(op_name, str) and op_name:
+                        cred = store.passkey_registry.register_attestation(
+                            operator_name=op_name,
+                            attestation_object_b64url=att_b64,
+                        )
+                    elif all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
+                        cred = store.passkey_registry.register_credential(
+                            credential_id=str(cred_id),
+                            operator_name=str(op_name),
+                            public_key_sec1_b64url=str(pub_b64),
+                        )
+                    else:
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"error": "provide_attestation_object_or_credential_id_and_public_key"},
+                        )
+                        return
                 except FileExistsError as exc:
                     self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
                     return
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
+                store.ledger.append_event(
+                    event_type="PASSKEY_REGISTERED",
+                    severity="INFO",
+                    actor=cred.operator_name,
+                    detail=f"Registered NIST P-256 Passkey ({cred.credential_id})",
+                    metadata={"credential_id": cred.credential_id},
+                )
                 self._send_json(HTTPStatus.CREATED, cred.model_dump())
+                return
+
+            if parsed.path == "/api/v1/audit/export":
+                if not self._has_valid_operator_token():
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
+                    )
+                    return
+                qs = parse_qs(parsed.query)
+                fmt = (qs.get("format", ["jsonl"])[0] or "jsonl").strip().lower()
+                events = store.ledger.list_events()
+                if fmt == "otlp":
+                    self._send_json(HTTPStatus.OK, build_otlp_trace_payload(events))
+                    return
+                if fmt == "cef":
+                    raw = export_events_cef(events).encode("utf-8")
+                    ctype = "text/plain; charset=utf-8"
+                elif fmt == "jsonl":
+                    raw = export_events_jsonl(events).encode("utf-8")
+                    ctype = "application/x-ndjson; charset=utf-8"
+                else:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "format_must_be_jsonl_cef_or_otlp"}
+                    )
+                    return
+                self.send_response(HTTPStatus.OK)
+                self._write_common_headers()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
                 return
 
             if parsed.path == "/api/v1/proposals":
@@ -777,28 +932,73 @@ def create_relay_http_server(
                         HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
                     )
                     return
-                cred_id = body.get("credential_id")
                 op_name = body.get("operator_name")
+                att_b64 = body.get("attestation_object_b64url")
+                cred_id = body.get("credential_id")
                 pub_b64 = body.get("public_key_sec1_b64url")
-                if not all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
-                    self._send_json(
-                        HTTPStatus.BAD_REQUEST,
-                        {"error": "credential_id_operator_name_and_public_key_required"},
-                    )
-                    return
                 try:
-                    cred = store.passkey_registry.register_credential(
-                        credential_id=cred_id,
-                        operator_name=op_name,
-                        public_key_sec1_b64url=pub_b64,
-                    )
+                    if isinstance(att_b64, str) and att_b64 and isinstance(op_name, str) and op_name:
+                        cred = store.passkey_registry.register_attestation(
+                            operator_name=op_name,
+                            attestation_object_b64url=att_b64,
+                        )
+                    elif all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
+                        cred = store.passkey_registry.register_credential(
+                            credential_id=str(cred_id),
+                            operator_name=str(op_name),
+                            public_key_sec1_b64url=str(pub_b64),
+                        )
+                    else:
+                        self._send_json(
+                            HTTPStatus.BAD_REQUEST,
+                            {"error": "provide_attestation_object_or_credential_id_and_public_key"},
+                        )
+                        return
                 except FileExistsError as exc:
                     self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
                     return
                 except ValueError as exc:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                     return
+                store.ledger.append_event(
+                    event_type="PASSKEY_REGISTERED",
+                    severity="INFO",
+                    actor=cred.operator_name,
+                    detail=f"Registered NIST P-256 Passkey ({cred.credential_id})",
+                    metadata={"credential_id": cred.credential_id},
+                )
                 self._send_json(HTTPStatus.CREATED, cred.model_dump())
+                return
+
+            if parsed.path == "/api/v1/audit/export":
+                if not self._has_valid_operator_token():
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
+                    )
+                    return
+                qs = parse_qs(parsed.query)
+                fmt = (qs.get("format", ["jsonl"])[0] or "jsonl").strip().lower()
+                events = store.ledger.list_events()
+                if fmt == "otlp":
+                    self._send_json(HTTPStatus.OK, build_otlp_trace_payload(events))
+                    return
+                if fmt == "cef":
+                    raw = export_events_cef(events).encode("utf-8")
+                    ctype = "text/plain; charset=utf-8"
+                elif fmt == "jsonl":
+                    raw = export_events_jsonl(events).encode("utf-8")
+                    ctype = "application/x-ndjson; charset=utf-8"
+                else:
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST, {"error": "format_must_be_jsonl_cef_or_otlp"}
+                    )
+                    return
+                self.send_response(HTTPStatus.OK)
+                self._write_common_headers()
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
                 return
 
             if parsed.path == "/api/v1/proposals":

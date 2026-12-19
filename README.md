@@ -1,4 +1,4 @@
-# `trajectory-gap` (v0.4.0) — `mcp.lock`, Stdio/HTTP-SSE MCP Edge Proxies, WebAuthn P-256 Commit Authority & Memory Vault
+# `trajectory-gap` (v0.5.0) — `mcp.lock`, Stdio/HTTP-SSE MCP Proxies, FIDO2 Passkey Commit Authority, SQLite WAL Ledger & SIEM/OTLP
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
 [![Portfolio](https://img.shields.io/badge/TrajectoryGate-Live_Docs-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/)
@@ -11,16 +11,16 @@
 
 ---
 
-## What's New in `v0.4.0` (Streamable-HTTP/SSE Edge MCP Proxy + Zero-Dep WebAuthn P-256 Passkey Step-Up)
+## What's New in `v0.5.0` (Crash-Safe SQLite WAL Audit Ledger, FIDO2 CBOR Attestation & SIEM/OTLP Exporters)
 
-1. **Inline Streamable-HTTP & SSE Remote MCP Edge Gateway Proxy (`http_mcp_proxy.py`, `trajectory-gap inspect-remote` / `http-proxy`)**:
-   Sits inline in front of remote HTTP/SSE MCP servers (Cloudflare Workers MCP, Zapier remote MCP, enterprise SaaS MCPs) with fail-closed upstream SSRF guards, live `tools/list` SHA-256 rug-pull blocking (`-32001`), instant operator-authenticated kill-switch (`POST /admin/kill-switch`), covert Unicode argument blocking (`-32004`), `TIER_3` Commit Relay gating (`-32003`), `/metrics`, and `/api/v1/traces` taint-to-commit lineage.
-2. **Zero-Dependency W3C WebAuthn FIDO2 / NIST P-256 (`ES256`) Asymmetric Step-Up (`passkey_auth.py` + `/console`)**:
-   Verifies NIST P-256 (`secp256r1`, OpenSSL-interoperable) WebAuthn assertions bound directly to the canonical commit digest challenge (`action_id`, `tool_name`, `parameter_digest`, `tier`, `target_plane`) with `rpIdHash`, `UP`/`UV` flags, and monotonic `signCount` clone/replay protection — live inside `/console` via Web Crypto `ES256` Passkey enrollment (`trajectory-gap relay --require-passkey`).
-3. **Live Stdio JSON-RPC 2.0 MCP Proxy & Hash-Chained Memory Rollback Vault (`mcp_proxy.py`, `memory_vault.py`)**:
-   Performs live stdio `initialize` + `tools/list` introspection (`trajectory-gap inspect` / `proxy`), blocks tainted Context → Memory promotions, traces multi-namespace transitive taint via BFS, rolls back atomically to verified clean hash-chained checkpoints, and signs 72-hour IR bundles (`trajectory-gap vault-demo`).
-4. **Empirical Official MCP Registry Auditor & PyPI OIDC Trusted Publishing (`scripts/audit_mcp_registry.py`, `publish.yml`)**:
-   Across our live `N = 100` deduplicated unique-server snapshot ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md)): **100.0% (`100/100`, 95% CI `96.3%–100.0%`)** lacked cryptographic artifact/tool digest pins, **11.0% (`11/100`, 95% CI `6.3%–18.6%`)** requested ambient static env secrets or remote auth headers, and **2.0% (`2/100`, 95% CI `0.6%–7.0%`)** advertised high-privilege shell, database, or financial execution surfaces.
+1. **Crash-Safe SQLite WAL Persistent Hash-Chained Audit Ledger (`audit_ledger.py`, `trajectory-gap relay --db` / `audit-verify`)**:
+   Persists `PendingCommitRecord` state, consumed single-use HITL token digests, enrolled operator Passkeys, monotonic `signCount` anti-clone counters, and an append-only SHA-256 + HMAC-sealed audit chain across process/container restarts (`PRAGMA journal_mode=WAL`, `synchronous=FULL`) — detecting any direct SQLite tampering deterministically.
+2. **Enterprise SIEM & OpenTelemetry (`OTLP/HTTP`) Exporters (`siem_exporter.py`, `trajectory-gap audit-export`, `GET /api/v1/audit/export`)**:
+   Exports tamper-evident audit chains directly to **CEF** (Splunk, Microsoft Sentinel, QRadar), **MITRE ATLAS-tagged NDJSON/JSONL**, and **OpenTelemetry `OTLP/HTTP` JSON `resourceSpans`** (Datadog, Grafana Tempo, Honeycomb, Jaeger).
+3. **Zero-Dependency FIDO2 Hardware CBOR/COSE Attestation + NIST P-256 (`ES256`) Verifier (`passkey_auth.py`)**:
+   Extracts 65-byte SEC1 P-256 public keys directly from RFC 8949 CBOR WebAuthn `attestationObject` / `COSE_Key` (`kty=EC2, alg=ES256, crv=P-256`), verifies OpenSSL-interoperable DER & P1363 signatures bound to exact commit challenges, and runs live inside `/console`.
+4. **Stdio & Streamable-HTTP/SSE Edge MCP Proxies + Memory Plane Rollback Vault (`mcp_proxy.py`, `http_mcp_proxy.py`, `memory_vault.py`)**:
+   Blocks live local and remote MCP rug pulls (`-32001`), trips instant kill-switches (`POST /admin/kill-switch`), gates `TIER_3` calls (`-32003`), traces transitive memory taint across namespaces, rolls back atomically, and signs 72-hour IR bundles — backed by our live `N = 100` deduplicated Official MCP Registry audit ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md): **100.0%** missing digest pins, **11.0%** ambient secrets/auth headers, **2.0%** high-privilege surfaces).
 
 ---
 
@@ -50,7 +50,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ```yaml
 - name: Verify MCP Supply-Chain Lockfile
-  uses: jdishongh3/trajectory-gap@v0.4.0
+  uses: jdishongh3/trajectory-gap@v0.5.0
   with:
     config-path: "mcp.json"
     lockfile-path: "mcp.lock"
@@ -62,8 +62,10 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 | Module / Path | Role |
 | :--- | :--- |
+| `src/trajectory_gap/audit_ledger.py` | **SQLite WAL Persistent Audit Ledger**: Crash-safe proposals, Passkeys, consumed tokens & tamper-evident SHA-256/HMAC event chain. |
+| `src/trajectory_gap/siem_exporter.py` | **SIEM & OpenTelemetry Exporter**: Zero-dep Splunk/Sentinel CEF, MITRE ATLAS JSONL, and OTLP/HTTP `resourceSpans` exporter. |
 | `src/trajectory_gap/http_mcp_proxy.py` | **Streamable-HTTP/SSE Edge MCP Proxy**: Inline remote MCP rug-pull blocker, kill-switch API, `/metrics`, and `/api/v1/traces` lineage. |
-| `src/trajectory_gap/passkey_auth.py` | **WebAuthn FIDO2 / NIST P-256 Verifier**: Zero-dep `ES256` asymmetric step-up signature, `rpIdHash`, `UP`/`UV`, and monotonic `signCount` verifier. |
+| `src/trajectory_gap/passkey_auth.py` | **WebAuthn FIDO2 / NIST P-256 Verifier**: Zero-dep CBOR/COSE hardware attestation parser, `ES256` verifier, `rpIdHash`, `UP`/`UV`, and monotonic `signCount`. |
 | `src/trajectory_gap/mcp_proxy.py` | **Live Stdio JSON-RPC 2.0 MCP Proxy**: Real `tools/list` SHA-256 verification, mid-session rug-pull kill-switch & `TIER_3` call gating. |
 | `src/trajectory_gap/memory_vault.py` | **Memory Plane Rollback Vault**: SHA-256 hash-chained checkpoints, transitive taint blast-radius BFS, atomic rollback & signed 72h IR bundles. |
 | `src/trajectory_gap/mcp_lock.py` | **`mcp.lock` Engine**: Canonical SHA-256 lockfile builder (pinning args, env/header value hashes, `cwd`, `autoApprove`) & CI drift/secret/SSRF verifier. |

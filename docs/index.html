@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate (trajectory-gap v0.4.0) | MCP Lockfiles, Edge HTTP/SSE Proxy, WebAuthn P-256 Commit Authority &amp; Memory Vault</title>
+  <title>TrajectoryGate (trajectory-gap v0.5.0) | MCP Lockfiles, Edge Proxies, FIDO2 Passkeys, SQLite WAL Ledger &amp; SIEM/OTLP</title>
   <meta name="description" content="Open-core developer CLI and enterprise runtime control plane for AI agents: mcp.lock SHA-256 manifest pinning, live JSON-RPC MCP rug-pull proxy, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and hash-chained Memory Plane Rollback Vault. Created by Jacob William Dishongh (ISBN 979-8-1541-3749-9)." />
   <meta name="author" content="Jacob William Dishongh" />
   <link rel="canonical" href="https://jdishongh3.github.io/trajectory-gap/" />
@@ -20,7 +20,7 @@
         "name": "TrajectoryGate (trajectory-gap)",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.4.0",
+        "softwareVersion": "0.5.0",
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "downloadUrl": "https://github.com/jdishongh3/trajectory-gap",
@@ -76,18 +76,18 @@
 </head>
 <body>
   <main class="wrap">
-    <span class="eyebrow">TrajectoryGate Open-Core v0.4.0 &bull; MIT CLI + Stdio/HTTP-SSE MCP Proxy + WebAuthn P-256 Relay</span>
+    <span class="eyebrow">TrajectoryGate Open-Core v0.5.0 &bull; MIT CLI + Edge Proxies + FIDO2 Passkeys + WAL Audit Ledger &amp; SIEM/OTLP</span>
     <h1>Deterministic Lockfiles, Live Edge MCP Proxy &amp; Passkey Commit Authority for AI Agents</h1>
     <p class="subtitle">
       Probabilistic prompt filters break across 10-turn agent trajectories.
-      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v0.4.0</code> Python/Pydantic engine)
+      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v0.5.0</code> Python/Pydantic engine)
       pins MCP tool manifests via SHA-256 <code>mcp.lock</code> files in CI and live stdio + Streamable-HTTP/SSE proxy sessions,
       strips indirect prompt-injection channels via Two-Room Pydantic Airlocks, holds irreversible Tier-3 actions for
       asymmetric WebAuthn P-256 Passkey approval, and protects persistent agent memory with hash-chained forensic rollback.
     </p>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.4.0)</a>
+      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.5.0)</a>
       <a class="btn" href="./deck.html">Interactive 10-Slide Deck &rarr;</a>
       <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Inquiry">Apply: Q1 2027 Founding Design Partner (5 Slots)</a>
       <a class="btn" href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">Official MCP Registry Audit (N=100)</a>
@@ -131,8 +131,8 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
         <p>Enforces semantic bandwidth starvation between untrusted RAG/email/CSV parsing (Room 1) and privileged tool execution (Room 2), stripping unlisted free-text fields while rejecting Unicode Tag (<code>U+E0000</code>), BiDi, and zero-width smuggling.</p>
       </article>
       <article class="card">
-        <h3>Out-of-Band Passkey Commit Relay</h3>
-        <p>Intercepts <code>TIER_3</code> irreversible commits (Stripe/ACH payouts, prod DDL, external sends), routes parameter diffs to Slack &amp; the CSP/CSRF-hardened Operator Console, and verifies zero-dep WebAuthn P-256 (<code>ES256</code>) Passkey assertions + single-use HMAC tokens.</p>
+        <h3>FIDO2 Passkey Relay &amp; WAL Ledger</h3>
+        <p>Freezes <code>TIER_3</code> commits, verifies zero-dep CBOR/COSE hardware FIDO2 &amp; Web Crypto P-256 Passkeys, persists single-use tokens + hash-chained events in crash-safe SQLite WAL, and exports directly to Splunk CEF, ATLAS JSONL &amp; OTLP.</p>
       </article>
       <article class="card">
         <h3>Stdio &amp; HTTP/SSE Edge MCP Proxy</h3>

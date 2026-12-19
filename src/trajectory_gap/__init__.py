@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.4.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.5.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -13,6 +13,10 @@ from trajectory_gap.airlock import (
     SanitizedPermitSignal,
     TwoRoomAirlock,
     sanitize_untrusted_scalar,
+)
+from trajectory_gap.audit_ledger import (
+    AuditLedgerEvent,
+    SQLiteAuditLedger,
 )
 from trajectory_gap.commit_ladder import (
     AgentPlane,
@@ -70,6 +74,8 @@ from trajectory_gap.passkey_auth import (
     WebAuthnAssertionPayload,
     build_webauthn_assertion,
     compute_commit_challenge,
+    extract_p256_from_attestation_object,
+    extract_p256_from_cose_key,
     p256_public_key_from_private,
     p256_verify,
 )
@@ -79,6 +85,12 @@ from trajectory_gap.scorecard import (
     RiskScorecardReport,
     build_72h_ir_checklist,
     evaluate_25_point_scorecard,
+)
+from trajectory_gap.siem_exporter import (
+    build_otlp_trace_payload,
+    export_events_cef,
+    export_events_jsonl,
+    format_event_cef,
 )
 from trajectory_gap.tcr_harness import (
     TCRReport,
@@ -92,6 +104,7 @@ __all__ = [
     "AgentPlane",
     "AirlockRejectionError",
     "AirlockVerdict",
+    "AuditLedgerEvent",
     "BlastRadiusBudget",
     "CommitDecision",
     "CommitLadderGate",
@@ -123,6 +136,7 @@ __all__ = [
     "ProposedAction",
     "ProxySecurityEvent",
     "RiskScorecardReport",
+    "SQLiteAuditLedger",
     "SanitizedPermitSignal",
     "TCRReport",
     "TaintBlastRadiusReport",
@@ -133,6 +147,7 @@ __all__ = [
     "audit_tool_descriptor",
     "build_72h_ir_checklist",
     "build_mcp_lock",
+    "build_otlp_trace_payload",
     "build_webauthn_assertion",
     "compute_commit_challenge",
     "compute_manifest_digest",
@@ -140,6 +155,11 @@ __all__ = [
     "create_http_mcp_proxy_server",
     "evaluate_25_point_scorecard",
     "evaluate_tcr_at_n",
+    "export_events_cef",
+    "export_events_jsonl",
+    "extract_p256_from_attestation_object",
+    "extract_p256_from_cose_key",
+    "format_event_cef",
     "introspect_http_mcp_server",
     "introspect_stdio_mcp_server",
     "p256_public_key_from_private",
@@ -149,4 +169,4 @@ __all__ = [
     "wilson_confidence_interval",
 ]
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

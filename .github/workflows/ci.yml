@@ -46,3 +46,9 @@ jobs:
           python scripts/audit_mcp_registry.py --offline-fixture --limit 50 --out-dir "${RUNNER_TEMP}/audit-check"
           test -s "${RUNNER_TEMP}/audit-check/mcp_registry_audit.json"
           test -s "${RUNNER_TEMP}/audit-check/MCP_REGISTRY_AUDIT.md"
+      - name: Smoke-test SQLite WAL audit-verify & SIEM CEF/OTLP CLI export
+        run: |
+          python -c "from trajectory_gap import CommitRelayStore; s = CommitRelayStore(signing_key=b'ci-smoke-signing-key-2026!', storage_path='${RUNNER_TEMP}/ci_audit.db'); s.submit_proposal(action_id='ci-wire-1', tool_name='execute_wire', parameters={'amount_usd': 100}); s.decide('ci-wire-1', approve=False, reviewer='ci'); s.close()"
+          python -m trajectory_gap.cli audit-verify --db "${RUNNER_TEMP}/ci_audit.db"
+          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.5.0|"
+          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format otlp | grep -q "resourceSpans"

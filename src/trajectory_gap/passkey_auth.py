@@ -24,11 +24,14 @@ import json
 import secrets
 import struct
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from trajectory_gap.commit_ladder import AgentPlane, CommitTier
+
+if TYPE_CHECKING:
+    from trajectory_gap.audit_ledger import SQLiteAuditLedger
 
 # NIST FIPS 186-4 P-256 (secp256r1) Domain Parameters
 _P = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
@@ -41,6 +44,131 @@ _G: tuple[int, int] = (_GX, _GY)
 
 _WEBAUTHN_FLAG_UP = 0x01  # User Present
 _WEBAUTHN_FLAG_UV = 0x04  # User Verified
+_WEBAUTHN_FLAG_AT = 0x40  # Attested Credential Data Included
+
+_MAX_CBOR_DEPTH = 16
+
+
+def _cbor_read_arg(data: bytes, offset: int, ai: int) -> tuple[int, int]:
+    if ai < 24:
+        return ai, offset
+    if ai == 24:
+        if offset + 1 > len(data):
+            raise ValueError("Truncated CBOR 1-byte argument")
+        return data[offset], offset + 1
+    if ai == 25:
+        if offset + 2 > len(data):
+            raise ValueError("Truncated CBOR 2-byte argument")
+        return struct.unpack(">H", data[offset : offset + 2])[0], offset + 2
+    if ai == 26:
+        if offset + 4 > len(data):
+            raise ValueError("Truncated CBOR 4-byte argument")
+        return struct.unpack(">I", data[offset : offset + 4])[0], offset + 4
+    if ai == 27:
+        if offset + 8 > len(data):
+            raise ValueError("Truncated CBOR 8-byte argument")
+        return struct.unpack(">Q", data[offset : offset + 8])[0], offset + 8
+    raise ValueError(f"Unsupported CBOR additional info: {ai}")
+
+
+def _cbor_decode(data: bytes, offset: int = 0, depth: int = 0) -> tuple[Any, int]:
+    """Minimal zero-dependency RFC 8949 CBOR decoder for WebAuthn attestation & COSE keys."""
+    if depth > _MAX_CBOR_DEPTH:
+        raise ValueError("CBOR nesting depth exceeded")
+    if offset >= len(data):
+        raise ValueError("Unexpected end of CBOR input")
+    initial = data[offset]
+    offset += 1
+    major = initial >> 5
+    ai = initial & 0x1F
+
+    if major == 0:  # unsigned int
+        return _cbor_read_arg(data, offset, ai)
+    if major == 1:  # negative int
+        val, offset = _cbor_read_arg(data, offset, ai)
+        return -1 - val, offset
+    if major == 2:  # byte string
+        length, offset = _cbor_read_arg(data, offset, ai)
+        if offset + length > len(data):
+            raise ValueError("Truncated CBOR byte string")
+        return data[offset : offset + length], offset + length
+    if major == 3:  # text string
+        length, offset = _cbor_read_arg(data, offset, ai)
+        if offset + length > len(data):
+            raise ValueError("Truncated CBOR text string")
+        return data[offset : offset + length].decode("utf-8"), offset + length
+    if major == 4:  # array
+        count, offset = _cbor_read_arg(data, offset, ai)
+        items: list[Any] = []
+        for _ in range(count):
+            item, offset = _cbor_decode(data, offset, depth + 1)
+            items.append(item)
+        return items, offset
+    if major == 5:  # map
+        count, offset = _cbor_read_arg(data, offset, ai)
+        mapping: dict[Any, Any] = {}
+        for _ in range(count):
+            k, offset = _cbor_decode(data, offset, depth + 1)
+            v, offset = _cbor_decode(data, offset, depth + 1)
+            mapping[k] = v
+        return mapping, offset
+    if major == 7:
+        if ai == 20:
+            return False, offset
+        if ai == 21:
+            return True, offset
+        if ai in (22, 23):
+            return None, offset
+    raise ValueError(f"Unsupported CBOR major type {major} (ai={ai})")
+
+
+def extract_p256_from_cose_key(cose_bytes: bytes) -> bytes:
+    """
+    Parse a CBOR-encoded COSE_Key (RFC 8152 EC2 ES256 P-256) and return the validated
+    65-byte uncompressed SEC1 public key (`0x04 || X || Y`).
+    """
+    cose_map, _ = _cbor_decode(cose_bytes, 0)
+    if not isinstance(cose_map, dict):
+        raise ValueError("COSE_Key must decode to a CBOR map")
+    if cose_map.get(1) != 2:  # kty == EC2
+        raise ValueError(f"Unsupported COSE key type (expected EC2=2, got {cose_map.get(1)})")
+    if cose_map.get(3) != -7:  # alg == ES256
+        raise ValueError(f"Unsupported COSE alg (expected ES256=-7, got {cose_map.get(3)})")
+    if cose_map.get(-1) != 1:  # crv == P-256
+        raise ValueError(f"Unsupported COSE curve (expected P-256=1, got {cose_map.get(-1)})")
+    x = cose_map.get(-2)
+    y = cose_map.get(-3)
+    if not isinstance(x, bytes) or not isinstance(y, bytes) or len(x) != 32 or len(y) != 32:
+        raise ValueError("COSE EC2 P-256 coordinates (-2, -3) must be 32-byte strings")
+    sec1 = b"\x04" + x + y
+    parse_p256_public_key(sec1)
+    return sec1
+
+
+def extract_p256_from_attestation_object(attestation_object_b64url: str) -> tuple[str, bytes]:
+    """
+    Extract `(credential_id_b64url, sec1_public_key_bytes)` from a W3C WebAuthn hardware
+    `navigator.credentials.create()` CBOR `attestationObject` (`authData` -> `attestedCredentialData`).
+    """
+    raw = b64url_decode(attestation_object_b64url)
+    att_obj, _ = _cbor_decode(raw, 0)
+    if not isinstance(att_obj, dict) or not isinstance(att_obj.get("authData"), bytes):
+        raise ValueError("Invalid WebAuthn attestationObject CBOR structure")
+    auth_data: bytes = att_obj["authData"]
+    if len(auth_data) < 55:
+        raise ValueError("authData too short to contain attestedCredentialData")
+    flags = auth_data[32]
+    if not (flags & _WEBAUTHN_FLAG_AT):
+        raise ValueError("WebAuthn authData missing AT (attestedCredentialData) flag")
+    # 32B rpIdHash + 1B flags + 4B signCount + 16B AAGUID = 53 bytes
+    cred_id_len = struct.unpack(">H", auth_data[53:55])[0]
+    cred_end = 55 + cred_id_len
+    if cred_id_len == 0 or cred_end >= len(auth_data):
+        raise ValueError("Invalid WebAuthn credentialIdLength in attestedCredentialData")
+    cred_id_bytes = auth_data[55:cred_end]
+    cose_bytes = auth_data[cred_end:]
+    sec1 = extract_p256_from_cose_key(cose_bytes)
+    return b64url_encode(cred_id_bytes), sec1
 
 _Point = tuple[int, int] | None
 
@@ -311,14 +439,21 @@ class PasskeyRegistry:
         rp_id: str = "localhost",
         expected_origins: set[str] | frozenset[str] | None = None,
         require_user_verification: bool = True,
+        ledger: SQLiteAuditLedger | None = None,
     ) -> None:
         self._rp_id = rp_id.strip().lower()
         self._expected_rp_hash = hashlib.sha256(self._rp_id.encode("utf-8")).digest()
         self._expected_origins = frozenset(expected_origins) if expected_origins else None
         self._require_uv = require_user_verification
+        self._ledger = ledger
         self._lock = threading.Lock()
         self._credentials: dict[str, PasskeyCredentialRecord] = {}
         self._used_challenges: set[str] = set()
+        if self._ledger is not None:
+            for row in self._ledger.load_all_passkeys():
+                rec = PasskeyCredentialRecord(**row)
+                self._credentials[rec.credential_id] = rec
+            self._used_challenges |= self._ledger.load_used_challenges()
 
     @property
     def rp_id(self) -> str:
@@ -343,8 +478,29 @@ class PasskeyRegistry:
         with self._lock:
             if credential_id in self._credentials:
                 raise FileExistsError(f"Passkey credential already registered: {credential_id}")
+            if self._ledger is not None:
+                self._ledger.insert_passkey(
+                    rec.credential_id,
+                    rec.operator_name,
+                    rec.public_key_sec1_b64url,
+                    rec.sign_count,
+                )
             self._credentials[credential_id] = rec
         return rec
+
+    def register_attestation(
+        self,
+        *,
+        operator_name: str,
+        attestation_object_b64url: str,
+    ) -> PasskeyCredentialRecord:
+        """Register a hardware FIDO2 Passkey directly from WebAuthn `attestationObject` CBOR."""
+        cred_id_b64url, sec1 = extract_p256_from_attestation_object(attestation_object_b64url)
+        return self.register_credential(
+            credential_id=cred_id_b64url,
+            operator_name=operator_name,
+            public_key_sec1_b64url=b64url_encode(sec1),
+        )
 
     def list_credentials(self) -> list[PasskeyCredentialRecord]:
         with self._lock:
@@ -469,6 +625,9 @@ class PasskeyRegistry:
                 update={"sign_count": sign_count}
             )
             self._used_challenges.add(expected_challenge_b64url)
+            if self._ledger is not None:
+                self._ledger.update_passkey_sign_count(cred.credential_id, sign_count)
+                self._ledger.mark_challenge_used(expected_challenge_b64url)
             return PasskeyVerificationResult(
                 verified=True,
                 operator_name=cred.operator_name,
