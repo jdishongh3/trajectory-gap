@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trajectory-gap"
-version = "0.3.0"
-description = "TrajectoryGate Open-Core Reference Engine: mcp.lock SHA-256 Pinning, Live JSON-RPC MCP Proxy, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority & Memory Rollback Vault."
+version = "0.4.0"
+description = "TrajectoryGate Open-Core Reference Engine: mcp.lock Pinning, Stdio & Streamable-HTTP/SSE MCP Edge Proxies, WebAuthn P-256 Passkey TIER_3 Commit Authority & Memory Rollback Vault."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

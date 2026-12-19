@@ -1,4 +1,4 @@
-# `trajectory-gap` (v0.3.0) — Deterministic `mcp.lock`, Live MCP Proxy, Commit Authority & Memory Rollback Vault
+# `trajectory-gap` (v0.4.0) — `mcp.lock`, Stdio/HTTP-SSE MCP Edge Proxies, WebAuthn P-256 Commit Authority & Memory Vault
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
 [![Portfolio](https://img.shields.io/badge/TrajectoryGate-Live_Docs-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/)
@@ -11,15 +11,15 @@
 
 ---
 
-## What's New in `v0.3.0` (Live Runtime MCP Proxy + Hash-Chained Memory Rollback Vault)
+## What's New in `v0.4.0` (Streamable-HTTP/SSE Edge MCP Proxy + Zero-Dep WebAuthn P-256 Passkey Step-Up)
 
-1. **Live JSON-RPC 2.0 MCP `tools/list` Introspector & Inline Stdio Security Proxy (`mcp_proxy.py`, `trajectory-gap inspect` / `proxy`)**:
-   Performs real MCP `initialize` + `tools/list` handshakes to compute and audit canonical `tools_sha256` digests, and runs transparently inline between Claude Code / Cursor / Gemini CLI and upstream stdio MCP servers — blocking mid-session MCP "rug pulls" (`-32001`), tripping a server kill-switch (`-32002`), rejecting covert Unicode arguments (`-32004`), and pausing `TIER_3` `tools/call` invocations for out-of-band human approval (`-32003`).
-2. **Hash-Chained Memory Plane Snapshot & 72-Hour Forensic Rollback Vault (`memory_vault.py`, `trajectory-gap vault-demo`)**:
-   Blocks tainted Context Plane promotions into persistent agent memory, propagates transitive parent-entry taint across namespaces, chains every point-in-time checkpoint via SHA-256, atomically rolls back to the last verified clean snapshot while preserving quarantined entries, and exports an HMAC-SHA256-signed 72-hour IR bundle.
-3. **`mcp.lock` Deterministic Supply-Chain Lockfile & Out-of-Band `TIER_3` Commit Authority (`mcp_lock.py`, `commit_relay.py`)**:
-   Pins `mcp.json` configurations (args, env/header value hashes, `cwd`, `autoApprove`, tool digests) in CI, freezes irreversible agent tool calls behind a CSP/CSRF-hardened Operator Console (`http://127.0.0.1:8787/console`) + HTTPS Slack webhook, and mints single-use, parameter-bound HMAC-SHA256 tokens defeating TOCTOU swaps and replays.
-4. **Empirical Official MCP Registry Auditor (`scripts/audit_mcp_registry.py`)**:
+1. **Inline Streamable-HTTP & SSE Remote MCP Edge Gateway Proxy (`http_mcp_proxy.py`, `trajectory-gap inspect-remote` / `http-proxy`)**:
+   Sits inline in front of remote HTTP/SSE MCP servers (Cloudflare Workers MCP, Zapier remote MCP, enterprise SaaS MCPs) with fail-closed upstream SSRF guards, live `tools/list` SHA-256 rug-pull blocking (`-32001`), instant operator-authenticated kill-switch (`POST /admin/kill-switch`), covert Unicode argument blocking (`-32004`), `TIER_3` Commit Relay gating (`-32003`), `/metrics`, and `/api/v1/traces` taint-to-commit lineage.
+2. **Zero-Dependency W3C WebAuthn FIDO2 / NIST P-256 (`ES256`) Asymmetric Step-Up (`passkey_auth.py` + `/console`)**:
+   Verifies NIST P-256 (`secp256r1`, OpenSSL-interoperable) WebAuthn assertions bound directly to the canonical commit digest challenge (`action_id`, `tool_name`, `parameter_digest`, `tier`, `target_plane`) with `rpIdHash`, `UP`/`UV` flags, and monotonic `signCount` clone/replay protection — live inside `/console` via Web Crypto `ES256` Passkey enrollment (`trajectory-gap relay --require-passkey`).
+3. **Live Stdio JSON-RPC 2.0 MCP Proxy & Hash-Chained Memory Rollback Vault (`mcp_proxy.py`, `memory_vault.py`)**:
+   Performs live stdio `initialize` + `tools/list` introspection (`trajectory-gap inspect` / `proxy`), blocks tainted Context → Memory promotions, traces multi-namespace transitive taint via BFS, rolls back atomically to verified clean hash-chained checkpoints, and signs 72-hour IR bundles (`trajectory-gap vault-demo`).
+4. **Empirical Official MCP Registry Auditor & PyPI OIDC Trusted Publishing (`scripts/audit_mcp_registry.py`, `publish.yml`)**:
    Across our live `N = 100` deduplicated unique-server snapshot ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md)): **100.0% (`100/100`, 95% CI `96.3%–100.0%`)** lacked cryptographic artifact/tool digest pins, **11.0% (`11/100`, 95% CI `6.3%–18.6%`)** requested ambient static env secrets or remote auth headers, and **2.0% (`2/100`, 95% CI `0.6%–7.0%`)** advertised high-privilege shell, database, or financial execution surfaces.
 
 ---
@@ -50,7 +50,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ```yaml
 - name: Verify MCP Supply-Chain Lockfile
-  uses: jdishongh3/trajectory-gap@v0.3.0
+  uses: jdishongh3/trajectory-gap@v0.4.0
   with:
     config-path: "mcp.json"
     lockfile-path: "mcp.lock"
@@ -62,7 +62,9 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 | Module / Path | Role |
 | :--- | :--- |
-| `src/trajectory_gap/mcp_proxy.py` | **Live JSON-RPC 2.0 MCP Proxy & Introspector**: Real `tools/list` SHA-256 verification, mid-session rug-pull kill-switch & `TIER_3` call gating. |
+| `src/trajectory_gap/http_mcp_proxy.py` | **Streamable-HTTP/SSE Edge MCP Proxy**: Inline remote MCP rug-pull blocker, kill-switch API, `/metrics`, and `/api/v1/traces` lineage. |
+| `src/trajectory_gap/passkey_auth.py` | **WebAuthn FIDO2 / NIST P-256 Verifier**: Zero-dep `ES256` asymmetric step-up signature, `rpIdHash`, `UP`/`UV`, and monotonic `signCount` verifier. |
+| `src/trajectory_gap/mcp_proxy.py` | **Live Stdio JSON-RPC 2.0 MCP Proxy**: Real `tools/list` SHA-256 verification, mid-session rug-pull kill-switch & `TIER_3` call gating. |
 | `src/trajectory_gap/memory_vault.py` | **Memory Plane Rollback Vault**: SHA-256 hash-chained checkpoints, transitive taint blast-radius BFS, atomic rollback & signed 72h IR bundles. |
 | `src/trajectory_gap/mcp_lock.py` | **`mcp.lock` Engine**: Canonical SHA-256 lockfile builder (pinning args, env/header value hashes, `cwd`, `autoApprove`) & CI drift/secret/SSRF verifier. |
 | `src/trajectory_gap/commit_relay.py` | **Out-of-Band Commit Authority**: CSP/CSRF-hardened HTTP console + HTTPS Slack webhook + single-use parameter-bound HMAC token minting. |

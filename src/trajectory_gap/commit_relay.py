@@ -34,6 +34,11 @@ from trajectory_gap.commit_ladder import (
     ProposedAction,
 )
 from trajectory_gap.mcp_pinning import audit_endpoint_ssrf
+from trajectory_gap.passkey_auth import (
+    PasskeyRegistry,
+    WebAuthnAssertionPayload,
+    compute_commit_challenge,
+)
 
 _ACTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -86,6 +91,7 @@ class PendingCommitRecord(BaseModel):
     target_plane: AgentPlane
     parameters: dict[str, Any] = Field(default_factory=dict)
     parameter_digest: str
+    challenge_b64url: str = ""
     tainted: bool = True
     taint_source_summary: str = "Untrusted Context Plane input"
     status: str = "PENDING"  # PENDING | APPROVED | REJECTED | EXECUTED
@@ -93,19 +99,26 @@ class PendingCommitRecord(BaseModel):
     decided_at_utc: str | None = None
     executed_at_utc: str | None = None
     approval_token: str | None = None
+    passkey_credential_id: str | None = None
+    auth_method: str = "pending"  # pending | hmac | webauthn_p256 | quarantined
     decision_note: str = ""
 
 
 class CommitRelayStore:
-    """Thread-safe Commit Authority state store backed by `CommitLadderGate`."""
+    """Thread-safe Commit Authority state store backed by `CommitLadderGate` and `PasskeyRegistry`."""
 
     def __init__(
         self,
         *,
         signing_key: bytes,
         slack_webhook_url: str | None = None,
+        passkey_registry: PasskeyRegistry | None = None,
+        passkey_rp_id: str = "127.0.0.1",
+        require_passkey_for_approve: bool = False,
     ) -> None:
         self._gate = CommitLadderGate(signing_key=signing_key)
+        self._passkey_registry = passkey_registry or PasskeyRegistry(rp_id=passkey_rp_id)
+        self._require_passkey_for_approve = require_passkey_for_approve
         if slack_webhook_url:
             ssrf_issues = audit_endpoint_ssrf(slack_webhook_url)
             parsed = urlparse(slack_webhook_url)
@@ -118,6 +131,14 @@ class CommitRelayStore:
     @property
     def gate(self) -> CommitLadderGate:
         return self._gate
+
+    @property
+    def passkey_registry(self) -> PasskeyRegistry:
+        return self._passkey_registry
+
+    @property
+    def require_passkey_for_approve(self) -> bool:
+        return self._require_passkey_for_approve
 
     def submit_proposal(
         self,
@@ -136,6 +157,13 @@ class CommitRelayStore:
             raise ValueError("tool_name must match ^[A-Za-z0-9_.-]{1,64}$")
 
         snapshot, digest = _canonicalize_parameters(parameters)
+        challenge = compute_commit_challenge(
+            action_id=action_id,
+            tool_name=tool_name,
+            parameter_digest=digest,
+            tier=tier,
+            target_plane=target_plane,
+        )
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         rec = PendingCommitRecord(
             action_id=action_id,
@@ -145,6 +173,7 @@ class CommitRelayStore:
             target_plane=target_plane,
             parameters=snapshot,
             parameter_digest=digest,
+            challenge_b64url=challenge,
             tainted=bool(tainted),
             taint_source_summary=str(taint_source_summary),
         )
@@ -167,6 +196,8 @@ class CommitRelayStore:
         reviewer: str = "security-operator",
         note: str = "",
         expected_parameter_digest: str | None = None,
+        webauthn_assertion: WebAuthnAssertionPayload | None = None,
+        expected_origin: str | None = None,
     ) -> PendingCommitRecord:
         with self._lock:
             if action_id not in self._records:
@@ -178,6 +209,31 @@ class CommitRelayStore:
                 raise ValueError("Parameter digest mismatch during operator decision")
             if existing.status != "PENDING":
                 return copy.deepcopy(existing)
+
+            effective_reviewer = reviewer
+            effective_note = note
+            cred_id: str | None = None
+            auth_method = "quarantined"
+
+            if approve:
+                if self._require_passkey_for_approve and webauthn_assertion is None:
+                    raise PermissionError(
+                        "WebAuthn P-256 Passkey assertion is required to approve this commit"
+                    )
+                if webauthn_assertion is not None:
+                    res = self._passkey_registry.verify_assertion(
+                        webauthn_assertion,
+                        expected_challenge_b64url=existing.challenge_b64url,
+                        expected_origin=expected_origin,
+                    )
+                    if not res.verified:
+                        raise PermissionError(res.reason)
+                    effective_reviewer = res.operator_name or reviewer
+                    cred_id = res.credential_id
+                    auth_method = "webauthn_p256"
+                    effective_note = note or res.reason
+                else:
+                    auth_method = "hmac"
 
             now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             token = (
@@ -194,10 +250,12 @@ class CommitRelayStore:
             updated = existing.model_copy(
                 update={
                     "status": "APPROVED" if approve else "REJECTED",
-                    "reviewer": reviewer,
+                    "reviewer": effective_reviewer,
                     "decided_at_utc": now,
                     "approval_token": token,
-                    "decision_note": note
+                    "passkey_credential_id": cred_id,
+                    "auth_method": auth_method,
+                    "decision_note": effective_note
                     or ("Parameter-bound HMAC minted" if approve else "Quarantined by operator"),
                 }
             )
@@ -303,6 +361,9 @@ def render_console_html(
     *,
     csrf_token: str = "",
     script_nonce: str = "",
+    rp_id: str = "127.0.0.1",
+    require_passkey: bool = False,
+    registered_passkeys: int = 0,
 ) -> str:
     cards: list[str] = []
     for rec in reversed(records):
@@ -323,14 +384,15 @@ def render_console_html(
         params_pretty = html.escape(json.dumps(rec.parameters, indent=2))
         safe_id = html.escape(rec.action_id, quote=True)
         safe_digest = html.escape(rec.parameter_digest, quote=True)
+        safe_challenge = html.escape(rec.challenge_b64url, quote=True)
 
         if rec.status == "PENDING":
             controls_html = f"""
             <div class="actions">
-              <button type="button" class="btn-approve" data-action-id="{safe_id}" data-digest="{safe_digest}" data-approve="true">
-                Approve &amp; Mint Parameter-Bound HMAC
+              <button type="button" class="btn-approve" data-action-id="{safe_id}" data-digest="{safe_digest}" data-challenge="{safe_challenge}" data-approve="true">
+                Approve &amp; Sign Parameter-Bound Commit
               </button>
-              <button type="button" class="btn-reject" data-action-id="{safe_id}" data-digest="{safe_digest}" data-approve="false">
+              <button type="button" class="btn-reject" data-action-id="{safe_id}" data-digest="{safe_digest}" data-challenge="{safe_challenge}" data-approve="false">
                 Block &amp; Quarantine Commit
               </button>
             </div>
@@ -341,9 +403,14 @@ def render_console_html(
                 if rec.approval_token
                 else "<em>None (Blocked)</em>"
             )
+            auth_pill = (
+                f' <span class="pill pill-passkey">WebAuthn P-256 ({html.escape(rec.passkey_credential_id or "")})</span>'
+                if rec.auth_method == "webauthn_p256"
+                else ""
+            )
             controls_html = (
                 f'<div class="decision-meta">Decided by <strong>{html.escape(rec.reviewer or "")}</strong> '
-                f'at {html.escape(rec.decided_at_utc or "")} &bull; Token: {tok_preview}</div>'
+                f'at {html.escape(rec.decided_at_utc or "")} &bull; Token: {tok_preview}{auth_pill}</div>'
             )
 
         cards.append(
@@ -373,6 +440,8 @@ def render_console_html(
         else '<p class="muted">No pending or historical Tier-3 commits yet.</p>'
     )
     safe_csrf_js = json.dumps(csrf_token).replace("</", "<\\/")
+    safe_rpid_js = json.dumps(rp_id).replace("</", "<\\/")
+    req_pk_label = "MANDATORY" if require_passkey else "OPTIONAL (Web Crypto ES256 Ready)"
     nonce_attr = f' nonce="{html.escape(script_nonce, quote=True)}"' if script_nonce else ""
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -384,7 +453,9 @@ def render_console_html(
     .wrap {{ max-width:960px; margin:0 auto; padding:2.5rem 1.5rem; }}
     .eyebrow {{ font-family:monospace; font-size:0.78rem; color:#38bdf8; text-transform:uppercase; letter-spacing:0.08em; }}
     h1 {{ margin:0.35rem 0 0.4rem; font-size:1.75rem; }}
-    .sub {{ color:#9aa8bf; margin-bottom:2rem; font-size:0.95rem; }}
+    .sub {{ color:#9aa8bf; margin-bottom:1.35rem; font-size:0.95rem; }}
+    .passkey-bar {{ display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; background:#10192b; border:1px solid #2b3f63; border-radius:10px; padding:0.85rem 1.1rem; margin-bottom:1.5rem; font-size:0.84rem; }}
+    .btn-passkey {{ background:rgba(56,189,248,0.16); border:1px solid #38bdf8; color:#bae6fd; cursor:pointer; font-family:monospace; font-size:0.8rem; padding:0.45rem 0.85rem; border-radius:7px; }}
     .card {{ background:#121926; border:1px solid #25324a; border-radius:12px; padding:1.35rem; margin-bottom:1.1rem; }}
     .card-top {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; }}
     .status-dot {{ display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:0.45rem; }}
@@ -393,6 +464,7 @@ def render_console_html(
     .pill {{ font-family:monospace; font-size:0.75rem; padding:0.2rem 0.55rem; border-radius:6px; }}
     .pill-danger {{ background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; }}
     .pill-ok {{ background:rgba(16,185,129,0.15); border:1px solid rgba(16,185,129,0.45); color:#6ee7b7; }}
+    .pill-passkey {{ display:inline-block; white-space:nowrap; background:rgba(56,189,248,0.15); border:1px solid rgba(56,189,248,0.45); color:#7dd3fc; margin-left:0.4rem; }}
     pre {{ background:#070a10; border:1px solid #25324a; border-radius:8px; padding:0.9rem; font-size:0.84rem; overflow-x:auto; color:#cbd5e1; }}
     .digest {{ font-family:monospace; font-size:0.78rem; color:#9aa8bf; margin-bottom:0.9rem; }}
     .actions {{ display:flex; gap:0.75rem; }}
@@ -405,32 +477,110 @@ def render_console_html(
 </head>
 <body>
   <main class="wrap">
-    <div class="eyebrow">TrajectoryGate Enterprise Control Plane &bull; Out-of-Band HITL Relay</div>
+    <div class="eyebrow">TrajectoryGate Enterprise Control Plane &bull; Out-of-Band HITL &amp; WebAuthn P-256 Relay</div>
     <h1>Agentic Tier-3 Commit Authority Console</h1>
     <p class="sub">Cryptographic parameter-bound step-up verification for irreversible MCP &amp; agent tool calls.</p>
+    <section class="passkey-bar">
+      <div>
+        <strong>Asymmetric Passkey Step-Up (ES256 / P-256):</strong>
+        <span id="passkey-status" class="muted">Policy: {html.escape(req_pk_label)} &bull; Enrolled keys: {registered_passkeys}</span>
+      </div>
+      <button type="button" class="btn-passkey" id="btn-enroll-passkey">Enroll Operator P-256 Passkey</button>
+    </section>
     {body_cards}
   </main>
   <script{nonce_attr}>
     const CSRF_TOKEN = {safe_csrf_js};
-    async function decide(actionId, approve, expectedDigest) {{
+    const RP_ID = {safe_rpid_js};
+    let activePasskey = null;
+
+    function b64url(buf) {{
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/g, '');
+    }}
+
+    async function enrollPasskey() {{
+      const kp = await crypto.subtle.generateKey(
+        {{ name: 'ECDSA', namedCurve: 'P-256' }},
+        true,
+        ['sign', 'verify']
+      );
+      const rawPub = await crypto.subtle.exportKey('raw', kp.publicKey);
+      const credId = 'pk-ciso-' + b64url(crypto.getRandomValues(new Uint8Array(6)));
+      const resp = await fetch('/api/v1/passkeys/register', {{
+        method: 'POST',
+        headers: {{ 'Content-Type': 'application/json', 'X-CSRF-Token': CSRF_TOKEN }},
+        body: JSON.stringify({{
+          credential_id: credId,
+          operator_name: 'ciso-passkey-console',
+          public_key_sec1_b64url: b64url(rawPub)
+        }})
+      }});
+      if (resp.ok) {{
+        activePasskey = {{ credId, privateKey: kp.privateKey, signCount: 0 }};
+        document.getElementById('passkey-status').textContent = 'Enrolled active ES256 Passkey: ' + credId;
+        document.getElementById('btn-enroll-passkey').textContent = 'Passkey Ready (' + credId + ')';
+      }}
+    }}
+
+    async function buildAssertion(challengeB64) {{
+      const enc = new TextEncoder();
+      const clientDataBytes = enc.encode(JSON.stringify({{
+        type: 'webauthn.get',
+        challenge: challengeB64,
+        origin: window.location.origin,
+        crossOrigin: false
+      }}));
+      const rpHash = new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(RP_ID)));
+      const cdHash = new Uint8Array(await crypto.subtle.digest('SHA-256', clientDataBytes));
+      activePasskey.signCount += 1;
+      const authData = new Uint8Array(37);
+      authData.set(rpHash, 0);
+      authData[32] = 0x05; // UP | UV
+      new DataView(authData.buffer).setUint32(33, activePasskey.signCount, false);
+      const signedInput = new Uint8Array(authData.length + cdHash.length);
+      signedInput.set(authData, 0);
+      signedInput.set(cdHash, authData.length);
+      const sig = await crypto.subtle.sign(
+        {{ name: 'ECDSA', hash: 'SHA-256' }},
+        activePasskey.privateKey,
+        signedInput
+      );
+      return {{
+        credential_id: activePasskey.credId,
+        authenticator_data_b64url: b64url(authData),
+        client_data_json_b64url: b64url(clientDataBytes),
+        signature_b64url: b64url(sig)
+      }};
+    }}
+
+    async function decide(actionId, approve, expectedDigest, challengeB64) {{
+      const payload = {{
+        approve: approve,
+        reviewer: activePasskey ? 'ciso-passkey-console' : 'ciso-console',
+        expected_parameter_digest: expectedDigest
+      }};
+      if (approve && activePasskey && challengeB64) {{
+        payload.webauthn_assertion = await buildAssertion(challengeB64);
+      }}
       await fetch('/api/v1/proposals/' + encodeURIComponent(actionId) + '/decide', {{
         method: 'POST',
         headers: {{
           'Content-Type': 'application/json',
           'X-CSRF-Token': CSRF_TOKEN
         }},
-        body: JSON.stringify({{
-          approve: approve,
-          reviewer: 'ciso-console',
-          expected_parameter_digest: expectedDigest
-        }})
+        body: JSON.stringify(payload)
       }});
       window.location.reload();
     }}
+
+    document.getElementById('btn-enroll-passkey').addEventListener('click', enrollPasskey);
     document.addEventListener('click', (ev) => {{
       const btn = ev.target.closest('button[data-action-id]');
       if (!btn) return;
-      decide(btn.dataset.actionId, btn.dataset.approve === 'true', btn.dataset.digest);
+      decide(btn.dataset.actionId, btn.dataset.approve === 'true', btn.dataset.digest, btn.dataset.challenge);
     }});
   </script>
 </body>
@@ -543,7 +693,12 @@ def create_relay_http_server(
             if parsed.path in ("/", "/console"):
                 nonce = secrets.token_urlsafe(16)
                 page = render_console_html(
-                    store.list_all(), csrf_token=token, script_nonce=nonce
+                    store.list_all(),
+                    csrf_token=token,
+                    script_nonce=nonce,
+                    rp_id=store.passkey_registry.rp_id,
+                    require_passkey=store.require_passkey_for_approve,
+                    registered_passkeys=len(store.passkey_registry.list_credentials()),
                 ).encode("utf-8")
                 self.send_response(HTTPStatus.OK)
                 self._write_common_headers()
@@ -556,6 +711,36 @@ def create_relay_http_server(
                 self.send_header("Content-Length", str(len(page)))
                 self.end_headers()
                 self.wfile.write(page)
+                return
+
+            if parsed.path == "/api/v1/passkeys/register":
+                if not self._has_valid_operator_token():
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
+                    )
+                    return
+                cred_id = body.get("credential_id")
+                op_name = body.get("operator_name")
+                pub_b64 = body.get("public_key_sec1_b64url")
+                if not all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "credential_id_operator_name_and_public_key_required"},
+                    )
+                    return
+                try:
+                    cred = store.passkey_registry.register_credential(
+                        credential_id=cred_id,
+                        operator_name=op_name,
+                        public_key_sec1_b64url=pub_b64,
+                    )
+                except FileExistsError as exc:
+                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.CREATED, cred.model_dump())
                 return
 
             if parsed.path == "/api/v1/proposals":
@@ -584,6 +769,36 @@ def create_relay_http_server(
             parsed = urlparse(self.path)
             body = self._read_json_object()
             if body is None:
+                return
+
+            if parsed.path == "/api/v1/passkeys/register":
+                if not self._has_valid_operator_token():
+                    self._send_json(
+                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
+                    )
+                    return
+                cred_id = body.get("credential_id")
+                op_name = body.get("operator_name")
+                pub_b64 = body.get("public_key_sec1_b64url")
+                if not all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "credential_id_operator_name_and_public_key_required"},
+                    )
+                    return
+                try:
+                    cred = store.passkey_registry.register_credential(
+                        credential_id=cred_id,
+                        operator_name=op_name,
+                        public_key_sec1_b64url=pub_b64,
+                    )
+                except FileExistsError as exc:
+                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
+                    return
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                    return
+                self._send_json(HTTPStatus.CREATED, cred.model_dump())
                 return
 
             if parsed.path == "/api/v1/proposals":
@@ -654,6 +869,20 @@ def create_relay_http_server(
                             {"error": "expected_parameter_digest_must_be_string"},
                         )
                         return
+                    raw_assertion = body.get("webauthn_assertion")
+                    assertion_obj: WebAuthnAssertionPayload | None = None
+                    if raw_assertion is not None:
+                        try:
+                            assertion_obj = WebAuthnAssertionPayload.model_validate(raw_assertion)
+                        except Exception as exc:  # noqa: BLE001
+                            self._send_json(
+                                HTTPStatus.BAD_REQUEST,
+                                {"error": f"invalid_webauthn_assertion:{exc}"},
+                            )
+                            return
+                    host_hdr = (self.headers.get("Host") or "").strip().lower()
+                    origin_hdr = (self.headers.get("Origin") or "").strip().lower()
+                    expected_origin = origin_hdr or (f"http://{host_hdr}" if host_hdr else None)
                     try:
                         updated = store.decide(
                             action_id,
@@ -661,10 +890,14 @@ def create_relay_http_server(
                             reviewer=str(body.get("reviewer", "operator")),
                             note=str(body.get("note", "")),
                             expected_parameter_digest=expected_digest,
+                            webauthn_assertion=assertion_obj,
+                            expected_origin=expected_origin,
                         )
                         self._send_json(HTTPStatus.OK, self._serialize_record(updated))
                     except KeyError:
                         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                    except PermissionError as exc:
+                        self._send_json(HTTPStatus.FORBIDDEN, {"error": str(exc)})
                     except ValueError as exc:
                         self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
                     return

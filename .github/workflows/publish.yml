@@ -1,0 +1,36 @@
+name: Publish to PyPI (OIDC Trusted Publishing)
+
+# Trigger manually after configuring `jdishongh3/trajectory-gap` -> `publish.yml`
+# as a Trusted Publisher at https://pypi.org/manage/account/publishing/
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/trajectory-gap
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify full unit test suite prior to packaging
+        run: |
+          python -m pip install --no-input -e .
+          python -m unittest discover -s tests -v
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --no-input build twine
+          python -m build
+          twine check dist/*
+      - name: Publish distributions to PyPI via OIDC Trusted Publisher
+        uses: pypa/gh-action-pypi-publish@release/v1

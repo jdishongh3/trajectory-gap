@@ -1,14 +1,16 @@
 """
-TrajectoryGate (`trajectory-gap` v0.3.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.4.0) Developer CLI.
 
 Commands:
-  trajectory-gap demo       — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
-  trajectory-gap lock       — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
-  trajectory-gap verify     — Verify `mcp.json` against `mcp.lock` (exits 1 on drift or security findings)
-  trajectory-gap inspect    — Run a live JSON-RPC 2.0 `tools/list` handshake & audit a stdio MCP server
-  trajectory-gap proxy      — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
-  trajectory-gap relay      — Start the Out-of-Band Tier-3 Commit Authority Console (`http://127.0.0.1:8787/console`)
-  trajectory-gap vault-demo — Run Memory Plane poisoning, taint attribution & 72h forensic rollback demo
+  trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
+  trajectory-gap lock           — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
+  trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (exits 1 on drift or security findings)
+  trajectory-gap inspect        — Run a live JSON-RPC 2.0 `tools/list` handshake & audit a stdio MCP server
+  trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
+  trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
+  trajectory-gap http-proxy     — Run the inline Streamable-HTTP/SSE MCP edge gateway proxy (`/mcp`, `/metrics`, `/traces`)
+  trajectory-gap relay          — Start the Out-of-Band Tier-3 & WebAuthn P-256 Commit Authority Console
+  trajectory-gap vault-demo     — Run Memory Plane poisoning, taint attribution & 72h forensic rollback demo
 """
 
 from __future__ import annotations
@@ -29,6 +31,11 @@ from trajectory_gap.commit_ladder import (
     ProposedAction,
 )
 from trajectory_gap.commit_relay import CommitRelayStore, create_relay_http_server
+from trajectory_gap.http_mcp_proxy import (
+    MCPHttpEdgeGateway,
+    create_http_mcp_proxy_server,
+    introspect_http_mcp_server,
+)
 from trajectory_gap.mcp_lock import MCPLockDocument, build_mcp_lock, verify_mcp_lock
 from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
 from trajectory_gap.mcp_proxy import MCPStdioSecurityProxy, introspect_stdio_mcp_server
@@ -141,7 +148,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.3.0",
+        "version": "0.4.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -261,9 +268,14 @@ def main() -> None:
         help="Treat floating package versions as warnings rather than CI failures",
     )
 
-    p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3 Commit Authority Console.")
+    p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3 & Passkey Commit Authority Console.")
     p_rel.add_argument("--host", default="127.0.0.1")
     p_rel.add_argument("--port", type=int, default=8787)
+    p_rel.add_argument(
+        "--require-passkey",
+        action="store_true",
+        help="Require asymmetric WebAuthn P-256 Passkey assertion for all TIER_3 approvals",
+    )
 
     p_ins = sub.add_parser(
         "inspect",
@@ -272,6 +284,19 @@ def main() -> None:
     p_ins.add_argument("--server-id", required=True, help="Logical server ID")
     p_ins.add_argument("--timeout", type=float, default=10.0)
     p_ins.add_argument("server_cmd", nargs=argparse.REMAINDER, help="Command after '--'")
+
+    p_ins_rem = sub.add_parser(
+        "inspect-remote",
+        help="Live Streamable-HTTP/SSE MCP tools/list handshake & audit for a remote MCP URL.",
+    )
+    p_ins_rem.add_argument("--server-id", required=True, help="Logical server ID")
+    p_ins_rem.add_argument("--url", required=True, help="Remote MCP Streamable-HTTP endpoint URL")
+    p_ins_rem.add_argument("--timeout", type=float, default=10.0)
+    p_ins_rem.add_argument(
+        "--allow-loopback",
+        action="store_true",
+        help="Allow local loopback HTTP upstream for dev/testing",
+    )
 
     p_prx = sub.add_parser(
         "proxy",
@@ -291,6 +316,20 @@ def main() -> None:
         help="Out-of-band Commit Relay HTTP URL (e.g., http://127.0.0.1:8787)",
     )
     p_prx.add_argument("server_cmd", nargs=argparse.REMAINDER, help="Upstream command after '--'")
+
+    p_hprx = sub.add_parser(
+        "http-proxy",
+        help="Run inline Streamable-HTTP/SSE MCP edge gateway proxy (/mcp, /metrics, /api/v1/traces).",
+    )
+    p_hprx.add_argument("--server-id", required=True, help="Logical server ID")
+    p_hprx.add_argument("--upstream-url", required=True, help="Upstream remote MCP URL")
+    p_hprx.add_argument("--expected-tools-sha256", default=None, help="Pinned SHA-256 tools digest")
+    p_hprx.add_argument("--lockfile", default=None, help="Optional mcp.lock to read tools_sha256 from")
+    p_hprx.add_argument("--tier3-tools", default="", help="Comma-separated TIER_3 tool names")
+    p_hprx.add_argument("--relay-url", default=None, help="Commit Relay HTTP URL")
+    p_hprx.add_argument("--host", default="127.0.0.1")
+    p_hprx.add_argument("--port", type=int, default=8788)
+    p_hprx.add_argument("--allow-loopback", action="store_true")
 
     sub.add_parser(
         "vault-demo",
@@ -345,7 +384,12 @@ def main() -> None:
                 file=sys.stderr,
             )
         slack_url = os.environ.get("SLACK_WEBHOOK_URL")
-        store = CommitRelayStore(signing_key=secret, slack_webhook_url=slack_url)
+        store = CommitRelayStore(
+            signing_key=secret,
+            slack_webhook_url=slack_url,
+            passkey_rp_id=args.host,
+            require_passkey_for_approve=args.require_passkey,
+        )
         srv = create_relay_http_server(store, host=args.host, port=args.port)
         print(f"TrajectoryGate Commit Authority Console listening on http://{args.host}:{args.port}/console")
         try:
@@ -365,6 +409,58 @@ def main() -> None:
         print(json.dumps(result.model_dump(), indent=2))
         if not result.safe_to_pin:
             sys.exit(1)
+        return
+
+    if args.command == "inspect-remote":
+        result = introspect_http_mcp_server(
+            args.server_id,
+            args.url,
+            timeout_sec=args.timeout,
+            allow_loopback_upstream=args.allow_loopback,
+        )
+        print(json.dumps(result.model_dump(), indent=2))
+        if not result.safe_to_pin:
+            sys.exit(1)
+        return
+
+    if args.command == "http-proxy":
+        expected_sha = args.expected_tools_sha256
+        if not expected_sha and args.lockfile:
+            lock_doc = MCPLockDocument.model_validate_json(
+                Path(args.lockfile).read_text(encoding="utf-8")
+            )
+            entry = lock_doc.servers.get(args.server_id)
+            if entry is None or not entry.tools_sha256:
+                print(
+                    f"Error: server '{args.server_id}' has no tools_sha256 pinned in {args.lockfile}",
+                    file=sys.stderr,
+                )
+                sys.exit(2)
+            expected_sha = entry.tools_sha256
+        if not expected_sha:
+            print(
+                "Error: supply --expected-tools-sha256 or --lockfile containing tools_sha256",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        tier3 = frozenset(t.strip() for t in args.tier3_tools.split(",") if t.strip())
+        gw = MCPHttpEdgeGateway(
+            server_id=args.server_id,
+            upstream_url=args.upstream_url,
+            expected_tools_sha256=expected_sha,
+            tier3_tools=tier3,
+            relay_url=args.relay_url,
+            allow_loopback_upstream=args.allow_loopback,
+        )
+        srv = create_http_mcp_proxy_server(gw, host=args.host, port=args.port)
+        print(
+            f"TrajectoryGate HTTP Edge MCP Proxy listening on http://{args.host}:{args.port}/mcp "
+            f"(metrics: /metrics, traces: /api/v1/traces)"
+        )
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            srv.server_close()
         return
 
     if args.command == "proxy":

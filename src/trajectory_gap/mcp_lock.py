@@ -158,7 +158,7 @@ class MCPLockDocument(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     lockfile_version: str = "1.0"
-    generator: str = "trajectory-gap/0.3.0"
+    generator: str = "trajectory-gap/0.4.0"
     overall_sha256: str
     servers: dict[str, MCPLockEntry] = Field(default_factory=dict)
 
