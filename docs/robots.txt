@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://jdishongh3.github.io/trajectory-gap/sitemap.xml

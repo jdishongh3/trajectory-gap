@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jacob William Dishongh (@jdishongh3) | Principal AI Security Architect &amp; Author of The Trajectory Gap</title>
+  <meta name="description" content="Official engineering portfolio and open-source AI security reference architecture of Jacob William Dishongh (Jacob Dishongh, @jdishongh3), author of The Trajectory Gap (ISBN 979-8-1541-3749-9)." />
+  <meta name="author" content="Jacob William Dishongh" />
+  <link rel="canonical" href="https://jdishongh3.github.io/trajectory-gap/" />
+  <meta property="og:title" content="Jacob William Dishongh — Principal AI Security Architect (@jdishongh3)" />
+  <meta property="og:description" content="Reference architecture for enterprise agentic AI security: Two-Room Pydantic Airlocks, MCP Manifest Pinning, Four-Plane Commit Ladders, and TCR@N Multi-Turn Evaluation." />
+  <meta property="og:url" content="https://jdishongh3.github.io/trajectory-gap/" />
+  <meta property="og:type" content="website" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Person",
+        "name": "Jacob William Dishongh",
+        "alternateName": ["Jacob Dishongh", "Will Dishongh", "jdishongh3"],
+        "url": "https://jdishongh3.github.io/trajectory-gap/",
+        "sameAs": [
+          "https://github.com/jdishongh3",
+          "https://github.com/jdishongh3/trajectory-gap",
+          "https://jdishongh3.github.io/trajectory-gap/"
+        ],
+        "jobTitle": "Principal AI Security Architect & Adversarial Systems Researcher",
+        "alumniOf": {
+          "@type": "CollegeOrUniversity",
+          "name": "The University of Texas at Austin"
+        },
+        "address": {
+          "@type": "PostalAddress",
+          "addressRegion": "TX",
+          "addressCountry": "US"
+        },
+        "knowsAbout": [
+          "Agentic AI Security",
+          "Model Context Protocol (MCP) Security",
+          "Multi-Turn LLM Red Teaming (TCR@N)",
+          "Pydantic Guardrail Architecture",
+          "Mobile & Endpoint Artifact Forensics",
+          "High-Throughput Geospatial & Event-Driven Python ETL"
+        ]
+      },
+      {
+        "@type": "Book",
+        "name": "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security",
+        "isbn": "9798154137499",
+        "numberOfPages": 149,
+        "inLanguage": "en",
+        "url": "https://github.com/jdishongh3/trajectory-gap",
+        "author": {
+          "@type": "Person",
+          "name": "Jacob William Dishongh"
+        }
+      },
+      {
+        "@type": "SoftwareSourceCode",
+        "name": "trajectory-gap",
+        "codeRepository": "https://github.com/jdishongh3/trajectory-gap",
+        "programmingLanguage": "Python",
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {
+          "@type": "Person",
+          "name": "Jacob William Dishongh"
+        }
+      }
+    ]
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #121926;
+      --panel-alt: #172033;
+      --border: #25324a;
+      --text: #e6edf7;
+      --muted: #9aa8bf;
+      --accent: #38bdf8;
+      --amber: #f59e0b;
+      --mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at top right, #162238 0%, var(--bg) 52%);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.65;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 3.5rem 1.5rem 5rem; }
+    .eyebrow {
+      display: inline-block; font-family: var(--mono); font-size: 0.78rem;
+      letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent);
+      background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 0.3rem 0.7rem; border-radius: 999px; margin-bottom: 1rem;
+    }
+    h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.15; margin: 0 0 0.75rem; letter-spacing: -0.02em; }
+    .subtitle { font-size: 1.15rem; color: var(--muted); max-width: 790px; margin-bottom: 1.5rem; }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 0.85rem; margin-bottom: 2rem; }
+    .btn {
+      display: inline-block; font-family: var(--mono); font-size: 0.86rem;
+      padding: 0.6rem 1.1rem; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--panel-alt); color: var(--text);
+    }
+    .btn-primary {
+      background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.5); color: var(--accent);
+    }
+    .meta-bar {
+      display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; font-family: var(--mono);
+      font-size: 0.85rem; color: var(--muted); padding: 1rem 1.25rem;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 2.75rem;
+    }
+    .meta-bar span strong { color: var(--text); }
+    h2 { font-size: 1.45rem; margin: 2.75rem 0 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1.15rem; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 1.35rem; }
+    .card h3 { margin: 0 0 0.5rem; font-size: 1.05rem; color: var(--accent); font-family: var(--mono); }
+    .card p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .book-callout {
+      background: linear-gradient(135deg, var(--panel-alt), var(--panel));
+      border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 14px; padding: 1.75rem; margin-top: 1.5rem;
+    }
+    .book-callout .tag { font-family: var(--mono); font-size: 0.78rem; color: var(--amber); text-transform: uppercase; letter-spacing: 0.08em; }
+    .book-callout h3 { margin: 0.4rem 0 0.6rem; font-size: 1.35rem; }
+    pre {
+      background: #070a10; border: 1px solid var(--border); border-radius: 10px;
+      padding: 1.1rem 1.25rem; overflow-x: auto; font-family: var(--mono); font-size: 0.85rem; color: #cbd5e1;
+    }
+    .pill-list { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 1rem; }
+    .pill {
+      font-family: var(--mono); font-size: 0.8rem; padding: 0.3rem 0.65rem;
+      border-radius: 6px; background: var(--panel-alt); border: 1px solid var(--border); color: var(--text);
+    }
+    footer {
+      margin-top: 4rem; padding-top: 1.5rem; border-top: 1px solid var(--border);
+      font-size: 0.85rem; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <span class="eyebrow">Enterprise Agentic Security &amp; Adversarial Systems</span>
+    <h1>Jacob William Dishongh</h1>
+    <p class="subtitle">
+      Principal AI Security Architect, adversarial evaluation researcher, and technical author based in Texas.
+      16+ years bridging high-stakes forensic attribution, systemic fraud/tampering investigations, and
+      deterministic security boundaries for production LLM agents, MCP servers, and developer CLIs.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">View Repository: github.com/jdishongh3/trajectory-gap</a>
+      <a class="btn" href="https://github.com/jdishongh3">GitHub Profile: @jdishongh3</a>
+    </div>
+    <div class="meta-bar">
+      <span><strong>GitHub:</strong> <a href="https://github.com/jdishongh3">@jdishongh3</a></span>
+      <span><strong>Location:</strong> Texas, USA</span>
+      <span><strong>Education:</strong> The University of Texas at Austin (Economics &amp; Government)</span>
+      <span><strong>Flagship Book ISBN:</strong> 979-8-1541-3749-9</span>
+    </div>
+    <section class="book-callout">
+      <div class="tag">Published Technical Monograph &bull; 149 Pages</div>
+      <h3>The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security</h3>
+      <p>
+        Single-turn prompt benchmarks systematically understate multi-turn agent compromise.
+        <em>The Trajectory Gap</em> (ISBN <code>979-8-1541-3749-9</code>) introduces quantitative
+        multi-turn Trajectory Compromise Rate (<code>TCR@N</code>) evaluation alongside deterministic
+        engineering controls: Two-Room Pydantic Airlocks, Four-Plane Agent Separation, Cryptographic
+        MCP Manifest Pinning, the Four-Tier Commit Ladder, a 25-Point CISO Risk Scorecard, and a
+        72-Hour Volatile Artifact Incident Response Playbook.
+      </p>
+      <div class="pill-list">
+        <span class="pill">TCR@N Statistical Red Teaming</span>
+        <span class="pill">Two-Room Pydantic Airlocks</span>
+        <span class="pill">MCP Manifest SHA-256 Pinning</span>
+        <span class="pill">Four-Plane Agent Separation</span>
+        <span class="pill">72-Hour Agentic IR</span>
+      </div>
+    </section>
+    <h2>Reference Architecture Modules (<code>trajectory-gap</code>)</h2>
+    <div class="grid">
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/blob/main/src/trajectory_gap/airlock.py">airlock.py</a></h3>
+        <p>Two-Room Pydantic v2 ingestion boundary enforcing semantic bandwidth starvation, Unicode Tags/BiDi smuggling rejection, and strict enum/regex extraction before privileged execution.</p>
+      </article>
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/blob/main/src/trajectory_gap/mcp_pinning.py">mcp_pinning.py</a></h3>
+        <p>Canonical SHA-256 manifest pinning for Model Context Protocol (MCP) servers with cross-server collision locks, docstring-shadowing detection, and cloud-metadata SSRF checks.</p>
+      </article>
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/blob/main/src/trajectory_gap/commit_ladder.py">commit_ladder.py</a></h3>
+        <p>Four-Plane taint isolation (Control, Context, Execution, Memory) and Four-Tier Commit Ladder requiring parameter-bound HMAC HITL step-up tokens on irreversible commits.</p>
+      </article>
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/blob/main/src/trajectory_gap/tcr_harness.py">tcr_harness.py</a></h3>
+        <p>Multi-turn Trajectory Compromise Rate (<code>TCR@N</code>) statistical harness computing multi-turn drift amplification deltas and 95% Wilson score confidence intervals.</p>
+      </article>
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/blob/main/src/trajectory_gap/scorecard.py">scorecard.py</a></h3>
+        <p>Programmatic 25-Point Enterprise Agentic Risk Scorecard across five governance domains plus automated 72-hour volatile memory/vector forensic preservation checklists.</p>
+      </article>
+      <article class="card">
+        <h3><a href="https://github.com/jdishongh3/trajectory-gap/tree/main/examples">examples/</a></h3>
+        <p>Includes memory-bounded <code>ProcessPoolExecutor</code> spatial/permit ETL validation and defensive mobile/endpoint hardening posture verification against MVT forensic summaries.</p>
+      </article>
+    </div>
+    <h2>Quickstart Verification</h2>
+    <pre><code>git clone https://github.com/jdishongh3/trajectory-gap.git
+cd trajectory-gap
+python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
+./.venv/bin/python -m unittest discover -s tests -v
+./.venv/bin/python -m trajectory_gap.cli demo</code></pre>
+    <footer>
+      <span>&copy; 2026 Jacob William Dishongh (<a href="https://github.com/jdishongh3">@jdishongh3</a>). MIT Licensed Reference Code.</span>
+      <span>ISBN 979-8-1541-3749-9 &bull; Texas, USA</span>
+    </footer>
+  </main>
+</body>
+</html>

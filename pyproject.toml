@@ -1,0 +1,67 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trajectory-gap"
+version = "0.1.0"
+description = "Reference security primitives for enterprise AI agents: Two-Room Pydantic Airlocks, MCP Manifest Pinning, Four-Plane Commit Ladders, and TCR@N Multi-Turn Trajectory Evaluation."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+  { name = "Jacob William Dishongh" }
+]
+keywords = [
+  "ai-security",
+  "agentic-security",
+  "mcp",
+  "pydantic",
+  "llm-red-teaming",
+  "prompt-injection",
+  "guardrails",
+  "trajectory-gap"
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "pydantic>=2.5,<3.0",
+]
+
+[project.urls]
+Homepage = "https://jdishongh3.github.io/trajectory-gap/"
+Repository = "https://github.com/jdishongh3/trajectory-gap"
+Documentation = "https://jdishongh3.github.io/trajectory-gap/"
+Issues = "https://github.com/jdishongh3/trajectory-gap/issues"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=7.4",
+  "ruff>=0.4.0",
+  "mypy>=1.8.0",
+]
+
+[project.scripts]
+trajectory-gap = "trajectory_gap.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
