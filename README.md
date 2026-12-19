@@ -1,7 +1,7 @@
-# `trajectory-gap` (v0.5.0) — `mcp.lock`, Stdio/HTTP-SSE MCP Proxies, FIDO2 Passkey Commit Authority, SQLite WAL Ledger & SIEM/OTLP
+# `trajectory-gap` (v0.6.0) — `mcp.lock`, Edge MCP Proxies, Policy-as-Code, `k-of-n` Quorum FIDO2 Passkeys, WAL Ledger & Live Lab
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
-[![Portfolio](https://img.shields.io/badge/TrajectoryGate-Live_Docs-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/)
+[![Security Lab](https://img.shields.io/badge/Interactive-Security_Lab-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/lab.html)
 [![Pitch Deck](https://img.shields.io/badge/Seed_%26_M%26A-10--Slide_Deck-10b981.svg)](https://jdishongh3.github.io/trajectory-gap/deck.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
@@ -11,14 +11,14 @@
 
 ---
 
-## What's New in `v0.5.0` (Crash-Safe SQLite WAL Audit Ledger, FIDO2 CBOR Attestation & SIEM/OTLP Exporters)
+## What's New in `v0.6.0` (Policy-as-Code, `k-of-n` Quorum FIDO2 SoD & Live Browser Security Lab)
 
-1. **Crash-Safe SQLite WAL Persistent Hash-Chained Audit Ledger (`audit_ledger.py`, `trajectory-gap relay --db` / `audit-verify`)**:
-   Persists `PendingCommitRecord` state, consumed single-use HITL token digests, enrolled operator Passkeys, monotonic `signCount` anti-clone counters, and an append-only SHA-256 + HMAC-sealed audit chain across process/container restarts (`PRAGMA journal_mode=WAL`, `synchronous=FULL`) — detecting any direct SQLite tampering deterministically.
-2. **Enterprise SIEM & OpenTelemetry (`OTLP/HTTP`) Exporters (`siem_exporter.py`, `trajectory-gap audit-export`, `GET /api/v1/audit/export`)**:
-   Exports tamper-evident audit chains directly to **CEF** (Splunk, Microsoft Sentinel, QRadar), **MITRE ATLAS-tagged NDJSON/JSONL**, and **OpenTelemetry `OTLP/HTTP` JSON `resourceSpans`** (Datadog, Grafana Tempo, Honeycomb, Jaeger).
-3. **Zero-Dependency FIDO2 Hardware CBOR/COSE Attestation + NIST P-256 (`ES256`) Verifier (`passkey_auth.py`)**:
-   Extracts 65-byte SEC1 P-256 public keys directly from RFC 8949 CBOR WebAuthn `attestationObject` / `COSE_Key` (`kty=EC2, alg=ES256, crv=P-256`), verifies OpenSSL-interoperable DER & P1363 signatures bound to exact commit challenges, and runs live inside `/console`.
+1. **Declarative Policy-as-Code & Multi-Approver `k-of-n` Quorum / Segregation of Duties (`policy_engine.py`, `commit_relay.py`, `trajectory-gap policy-eval`)**:
+   Version-control deterministic rules in Git ([`examples/enterprise_policy.json`](examples/enterprise_policy.json), pinned by `policy_sha256`): auto-deny destructive `DROP`/`TRUNCATE` SQL, require `2-of-N` Passkey Quorum with distinct `finance-controller` + `security-ciso` roles on payouts `>= $25,000`, block duplicate-operator SoD violations, and let any single veto kill a pending quorum.
+2. **Zero-Install Live Browser Security Lab (`docs/lab.html` — [Launch Live Lab →](https://jdishongh3.github.io/trajectory-gap/lab.html))**:
+   Run Two-Room Airlock Unicode smuggling checks, Web Crypto `SHA-256` `mcp.lock`/SSRF verification, real **2-of-2 NIST P-256 (`ES256`) Quorum & TOCTOU swap** simulations, and Policy-as-Code / `TCR@N` Wilson 95% CI calculations directly in your browser.
+3. **Crash-Safe SQLite WAL Hash-Chained Ledger, FIDO2 CBOR Attestation & SIEM/OTLP Exporters (`audit_ledger.py`, `passkey_auth.py`, `siem_exporter.py`)**:
+   Persists proposals, single-use token digests, Passkey `signCount`s, and tamper-evident SHA-256/HMAC event chains across restarts (`trajectory-gap relay --db --policy` / `audit-verify` / `audit-export` → Splunk CEF, MITRE ATLAS JSONL, OpenTelemetry `OTLP/HTTP`).
 4. **Stdio & Streamable-HTTP/SSE Edge MCP Proxies + Memory Plane Rollback Vault (`mcp_proxy.py`, `http_mcp_proxy.py`, `memory_vault.py`)**:
    Blocks live local and remote MCP rug pulls (`-32001`), trips instant kill-switches (`POST /admin/kill-switch`), gates `TIER_3` calls (`-32003`), traces transitive memory taint across namespaces, rolls back atomically, and signs 72-hour IR bundles — backed by our live `N = 100` deduplicated Official MCP Registry audit ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md): **100.0%** missing digest pins, **11.0%** ambient secrets/auth headers, **2.0%** high-privilege surfaces).
 
@@ -50,7 +50,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ```yaml
 - name: Verify MCP Supply-Chain Lockfile
-  uses: jdishongh3/trajectory-gap@v0.5.0
+  uses: jdishongh3/trajectory-gap@v0.6.0
   with:
     config-path: "mcp.json"
     lockfile-path: "mcp.lock"
@@ -62,6 +62,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 | Module / Path | Role |
 | :--- | :--- |
+| `src/trajectory_gap/policy_engine.py` | **Policy-as-Code Rule Engine**: SHA-256-pinned declarative rules governing commit tiers, `DENY` blocks, `k-of-n` Quorums, and SoD roles. |
 | `src/trajectory_gap/audit_ledger.py` | **SQLite WAL Persistent Audit Ledger**: Crash-safe proposals, Passkeys, consumed tokens & tamper-evident SHA-256/HMAC event chain. |
 | `src/trajectory_gap/siem_exporter.py` | **SIEM & OpenTelemetry Exporter**: Zero-dep Splunk/Sentinel CEF, MITRE ATLAS JSONL, and OTLP/HTTP `resourceSpans` exporter. |
 | `src/trajectory_gap/http_mcp_proxy.py` | **Streamable-HTTP/SSE Edge MCP Proxy**: Inline remote MCP rug-pull blocker, kill-switch API, `/metrics`, and `/api/v1/traces` lineage. |

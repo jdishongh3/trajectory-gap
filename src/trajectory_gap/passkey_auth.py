@@ -520,11 +520,12 @@ class PasskeyRegistry:
                     verified=False, reason="Unknown Passkey credential_id"
                 )
 
-            if expected_challenge_b64url in self._used_challenges:
+            challenge_key = f"{cred.credential_id}:{expected_challenge_b64url}"
+            if challenge_key in self._used_challenges:
                 return PasskeyVerificationResult(
                     verified=False,
                     credential_id=cred.credential_id,
-                    reason="WebAuthn commit challenge already consumed (replay blocked)",
+                    reason="WebAuthn commit challenge already consumed by this Passkey (replay blocked)",
                 )
 
             try:
@@ -624,10 +625,10 @@ class PasskeyRegistry:
             self._credentials[cred.credential_id] = cred.model_copy(
                 update={"sign_count": sign_count}
             )
-            self._used_challenges.add(expected_challenge_b64url)
+            self._used_challenges.add(challenge_key)
             if self._ledger is not None:
                 self._ledger.update_passkey_sign_count(cred.credential_id, sign_count)
-                self._ledger.mark_challenge_used(expected_challenge_b64url)
+                self._ledger.mark_challenge_used(challenge_key)
             return PasskeyVerificationResult(
                 verified=True,
                 operator_name=cred.operator_name,

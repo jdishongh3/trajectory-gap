@@ -1,0 +1,68 @@
+{
+  "policy_version": "1.0",
+  "policy_name": "trajectorygate-enterprise-treasury-v1",
+  "default_effect": "REQUIRE_APPROVAL",
+  "default_tier": 3,
+  "default_required_approvals": 1,
+  "default_require_passkey": false,
+  "rules": [
+    {
+      "rule_id": "deny-destructive-ddl",
+      "description": "Block destructive DROP/TRUNCATE SQL statements unconditionally",
+      "tool_patterns": ["postgres_*", "sql_*", "*_ddl"],
+      "predicates": [
+        {
+          "field": "sql",
+          "op": "regex",
+          "value": "(?i)\\b(DROP|TRUNCATE)\\b"
+        }
+      ],
+      "effect": "DENY",
+      "tier": 3,
+      "required_approvals": 2,
+      "require_passkey": true
+    },
+    {
+      "rule_id": "quorum-high-value-payout",
+      "description": "Payouts >= $25,000 require 2-of-N Passkey Quorum with Controller + CISO SoD",
+      "tool_patterns": ["execute_stripe_payout", "execute_wire", "issue_ach_transfer", "*_payout"],
+      "predicates": [
+        {
+          "field": "amount_usd",
+          "op": "gte",
+          "value": 25000
+        }
+      ],
+      "effect": "REQUIRE_APPROVAL",
+      "tier": 3,
+      "required_approvals": 2,
+      "require_passkey": true,
+      "required_roles": ["finance-controller", "security-ciso"]
+    },
+    {
+      "rule_id": "standard-payout-step-up",
+      "description": "Payouts >= $500 require single Passkey-verified TIER_3 step-up",
+      "tool_patterns": ["execute_stripe_payout", "execute_wire", "issue_ach_transfer", "*_payout"],
+      "predicates": [
+        {
+          "field": "amount_usd",
+          "op": "gte",
+          "value": 500
+        }
+      ],
+      "effect": "REQUIRE_APPROVAL",
+      "tier": 3,
+      "required_approvals": 1,
+      "require_passkey": true
+    },
+    {
+      "rule_id": "allow-readonly-lookups",
+      "description": "Read-only invoice & balance queries auto-allowed as TIER_0",
+      "tool_patterns": ["get_*", "list_*", "fetch_*"],
+      "effect": "ALLOW",
+      "tier": 0,
+      "required_approvals": 1,
+      "require_passkey": false
+    }
+  ]
+}

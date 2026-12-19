@@ -52,3 +52,6 @@ jobs:
           python -m trajectory_gap.cli audit-verify --db "${RUNNER_TEMP}/ci_audit.db"
           python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.5.0|"
           python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format otlp | grep -q "resourceSpans"
+      - name: Smoke-test Policy-as-Code CLI evaluator (enterprise_policy.json)
+        run: |
+          python -m trajectory_gap.cli policy-eval --policy examples/enterprise_policy.json --tool execute_stripe_payout --params '{"amount_usd": 48500}' | grep -q '"required_approvals": 2'

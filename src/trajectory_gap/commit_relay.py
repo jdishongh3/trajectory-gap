@@ -41,6 +41,7 @@ from trajectory_gap.passkey_auth import (
     WebAuthnAssertionPayload,
     compute_commit_challenge,
 )
+from trajectory_gap.policy_engine import PolicyEngine
 from trajectory_gap.siem_exporter import (
     build_otlp_trace_payload,
     export_events_cef,
@@ -86,6 +87,19 @@ def compute_parameter_digest(parameters: dict[str, Any]) -> str:
     return digest
 
 
+class ApprovalSignature(BaseModel):
+    """Single distinct operator approval inside a `1-of-1` or `k-of-n` Quorum decision."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    reviewer: str
+    role: str | None = None
+    decided_at_utc: str
+    auth_method: str  # hmac | webauthn_p256
+    passkey_credential_id: str | None = None
+    note: str = ""
+
+
 class PendingCommitRecord(BaseModel):
     """Immutable audit record of a paused Tier-2/Tier-3 agent commit awaiting human decision."""
 
@@ -101,21 +115,26 @@ class PendingCommitRecord(BaseModel):
     challenge_b64url: str = ""
     tainted: bool = True
     taint_source_summary: str = "Untrusted Context Plane input"
-    status: str = "PENDING"  # PENDING | APPROVED | REJECTED | EXECUTED
+    required_approvals: int = 1
+    require_passkey: bool = False
+    required_roles: tuple[str, ...] = ()
+    approvals: tuple[ApprovalSignature, ...] = ()
+    policy_rule_id: str | None = None
+    policy_sha256: str | None = None
+    status: str = "PENDING"  # PENDING | PENDING_QUORUM | APPROVED | REJECTED | EXECUTED
     reviewer: str | None = None
     decided_at_utc: str | None = None
     executed_at_utc: str | None = None
     approval_token: str | None = None
     passkey_credential_id: str | None = None
-    auth_method: str = "pending"  # pending | hmac | webauthn_p256 | quarantined
+    auth_method: str = "pending"  # pending | hmac | webauthn_p256 | quarantined | policy_deny
     decision_note: str = ""
 
 
 class CommitRelayStore:
     """
     Thread-safe Commit Authority state store backed by `CommitLadderGate`, `PasskeyRegistry`,
-    and a hash-chained `SQLiteAuditLedger` (`:memory:` by default, or crash-safe WAL file via
-    `storage_path`).
+    optional `PolicyEngine` (`k-of-n` Quorum & SoD), and a hash-chained `SQLiteAuditLedger`.
     """
 
     def __init__(
@@ -126,6 +145,7 @@ class CommitRelayStore:
         passkey_registry: PasskeyRegistry | None = None,
         passkey_rp_id: str = "127.0.0.1",
         require_passkey_for_approve: bool = False,
+        policy_engine: PolicyEngine | None = None,
         storage_path: str | Path | None = None,
         ledger: SQLiteAuditLedger | None = None,
     ) -> None:
@@ -138,6 +158,7 @@ class CommitRelayStore:
             rp_id=passkey_rp_id, ledger=self._ledger
         )
         self._require_passkey_for_approve = require_passkey_for_approve
+        self._policy_engine = policy_engine
         if slack_webhook_url:
             ssrf_issues = audit_endpoint_ssrf(slack_webhook_url)
             parsed = urlparse(slack_webhook_url)
@@ -179,6 +200,9 @@ class CommitRelayStore:
         target_plane: AgentPlane = AgentPlane.EXECUTION,
         tainted: bool = True,
         taint_source_summary: str = "Inbound external context",
+        required_approvals: int | None = None,
+        require_passkey: bool | None = None,
+        required_roles: tuple[str, ...] = (),
     ) -> PendingCommitRecord:
         if not isinstance(action_id, str) or not _ACTION_ID_RE.fullmatch(action_id):
             raise ValueError("action_id must match ^[A-Za-z0-9._-]{4,64}$")
@@ -186,11 +210,38 @@ class CommitRelayStore:
             raise ValueError("tool_name must match ^[A-Za-z0-9_.-]{1,64}$")
 
         snapshot, digest = _canonicalize_parameters(parameters)
+        eff_tier = tier
+        eff_req_approvals = required_approvals if required_approvals is not None else 1
+        eff_req_passkey = bool(require_passkey) if require_passkey is not None else False
+        eff_req_roles = tuple(required_roles)
+        policy_rule_id: str | None = None
+        policy_sha256: str | None = None
+        auto_denied_reason: str | None = None
+
+        if self._policy_engine is not None:
+            pol = self._policy_engine.evaluate(
+                tool_name=tool_name, parameters=snapshot, tainted=bool(tainted)
+            )
+            policy_rule_id = pol.matched_rule_id
+            policy_sha256 = pol.policy_sha256
+            eff_tier = pol.tier
+            eff_req_approvals = max(eff_req_approvals, pol.required_approvals)
+            eff_req_passkey = eff_req_passkey or pol.require_passkey
+            if not eff_req_roles and pol.required_roles:
+                eff_req_roles = pol.required_roles
+            if pol.effect == "DENY":
+                auto_denied_reason = (
+                    f"Auto-blocked by Policy-as-Code ({pol.matched_rule_id or 'default'}): {pol.reason}"
+                )
+
+        if eff_req_approvals < 1:
+            raise ValueError("required_approvals must be >= 1")
+
         challenge = compute_commit_challenge(
             action_id=action_id,
             tool_name=tool_name,
             parameter_digest=digest,
-            tier=tier,
+            tier=eff_tier,
             target_plane=target_plane,
         )
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -198,13 +249,23 @@ class CommitRelayStore:
             action_id=action_id,
             created_at_utc=now,
             tool_name=tool_name,
-            tier=tier,
+            tier=eff_tier,
             target_plane=target_plane,
             parameters=snapshot,
             parameter_digest=digest,
             challenge_b64url=challenge,
             tainted=bool(tainted),
             taint_source_summary=str(taint_source_summary),
+            required_approvals=eff_req_approvals,
+            require_passkey=eff_req_passkey,
+            required_roles=eff_req_roles,
+            policy_rule_id=policy_rule_id,
+            policy_sha256=policy_sha256,
+            status="REJECTED" if auto_denied_reason else "PENDING",
+            reviewer="policy-engine" if auto_denied_reason else None,
+            decided_at_utc=now if auto_denied_reason else None,
+            auth_method="policy_deny" if auto_denied_reason else "pending",
+            decision_note=auto_denied_reason or "",
         )
         with self._lock:
             if action_id in self._records:
@@ -216,14 +277,21 @@ class CommitRelayStore:
             )
             self._records[action_id] = rec
             self._ledger.append_event(
-                event_type="PROPOSAL_SUBMITTED",
-                severity="MEDIUM" if rec.tainted else "INFO",
-                actor="agent-runtime",
+                event_type="POLICY_DENIED" if auto_denied_reason else "PROPOSAL_SUBMITTED",
+                severity="CRITICAL" if auto_denied_reason else ("MEDIUM" if rec.tainted else "INFO"),
+                actor="policy-engine" if auto_denied_reason else "agent-runtime",
                 action_id=rec.action_id,
                 tool_name=rec.tool_name,
-                atlas_technique="AML.T0048",
-                detail=f"Tier {int(rec.tier)} proposal staged ({rec.taint_source_summary})",
-                metadata={"parameter_digest": rec.parameter_digest, "tainted": rec.tainted},
+                atlas_technique="AML.T0051" if auto_denied_reason else "AML.T0048",
+                detail=auto_denied_reason
+                or f"Tier {int(rec.tier)} proposal staged (quorum={rec.required_approvals}, {rec.taint_source_summary})",
+                metadata={
+                    "parameter_digest": rec.parameter_digest,
+                    "tainted": rec.tainted,
+                    "required_approvals": rec.required_approvals,
+                    "policy_rule_id": rec.policy_rule_id,
+                    "policy_sha256": rec.policy_sha256,
+                },
             )
 
         if self._slack_webhook_url:
@@ -236,6 +304,7 @@ class CommitRelayStore:
         *,
         approve: bool,
         reviewer: str = "security-operator",
+        role: str | None = None,
         note: str = "",
         expected_parameter_digest: str | None = None,
         webauthn_assertion: WebAuthnAssertionPayload | None = None,
@@ -249,51 +318,114 @@ class CommitRelayStore:
                 expected_parameter_digest, existing.parameter_digest
             ):
                 raise ValueError("Parameter digest mismatch during operator decision")
-            if existing.status != "PENDING":
+            if existing.status not in ("PENDING", "PENDING_QUORUM"):
                 return copy.deepcopy(existing)
 
             effective_reviewer = reviewer
             effective_note = note
             cred_id: str | None = None
             auth_method = "quarantined"
+            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-            if approve:
-                if self._require_passkey_for_approve and webauthn_assertion is None:
+            if not approve:
+                updated = existing.model_copy(
+                    update={
+                        "status": "REJECTED",
+                        "reviewer": effective_reviewer,
+                        "decided_at_utc": now,
+                        "approval_token": None,
+                        "auth_method": "quarantined",
+                        "decision_note": effective_note or "Quarantined by operator",
+                    }
+                )
+                self._ledger.update_proposal(action_id, updated.model_dump_json(), updated.status)
+                self._records[action_id] = updated
+                self._ledger.append_event(
+                    event_type="COMMIT_REJECTED",
+                    severity="HIGH",
+                    actor=effective_reviewer,
+                    action_id=updated.action_id,
+                    tool_name=updated.tool_name,
+                    atlas_technique="AML.T0051",
+                    detail=updated.decision_note,
+                    metadata={"parameter_digest": updated.parameter_digest},
+                )
+                return copy.deepcopy(updated)
+
+            # Approve path: enforce mandatory Passkey (store-level or policy/proposal-level)
+            passkey_required = self._require_passkey_for_approve or existing.require_passkey
+            if passkey_required and webauthn_assertion is None:
+                self._ledger.append_event(
+                    event_type="PASSKEY_FAILED",
+                    severity="HIGH",
+                    actor=reviewer,
+                    action_id=action_id,
+                    tool_name=existing.tool_name,
+                    detail="Rejected TIER_3 approval missing mandatory WebAuthn P-256 Passkey",
+                )
+                raise PermissionError(
+                    "WebAuthn P-256 Passkey assertion is required to approve this commit"
+                )
+            if webauthn_assertion is not None:
+                res = self._passkey_registry.verify_assertion(
+                    webauthn_assertion,
+                    expected_challenge_b64url=existing.challenge_b64url,
+                    expected_origin=expected_origin,
+                )
+                if not res.verified:
                     self._ledger.append_event(
                         event_type="PASSKEY_FAILED",
                         severity="HIGH",
                         actor=reviewer,
                         action_id=action_id,
                         tool_name=existing.tool_name,
-                        detail="Rejected TIER_3 approval missing mandatory WebAuthn P-256 Passkey",
+                        detail=res.reason,
                     )
-                    raise PermissionError(
-                        "WebAuthn P-256 Passkey assertion is required to approve this commit"
-                    )
-                if webauthn_assertion is not None:
-                    res = self._passkey_registry.verify_assertion(
-                        webauthn_assertion,
-                        expected_challenge_b64url=existing.challenge_b64url,
-                        expected_origin=expected_origin,
-                    )
-                    if not res.verified:
-                        self._ledger.append_event(
-                            event_type="PASSKEY_FAILED",
-                            severity="HIGH",
-                            actor=reviewer,
-                            action_id=action_id,
-                            tool_name=existing.tool_name,
-                            detail=res.reason,
-                        )
-                        raise PermissionError(res.reason)
-                    effective_reviewer = res.operator_name or reviewer
-                    cred_id = res.credential_id
-                    auth_method = "webauthn_p256"
-                    effective_note = note or res.reason
-                else:
-                    auth_method = "hmac"
+                    raise PermissionError(res.reason)
+                effective_reviewer = res.operator_name or reviewer
+                cred_id = res.credential_id
+                auth_method = "webauthn_p256"
+                effective_note = note or res.reason
+            else:
+                auth_method = "hmac"
 
-            now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # Strict Segregation of Duties (SoD): disallow duplicate reviewer or duplicate Passkey
+            prior_reviewers = {a.reviewer.strip().lower() for a in existing.approvals}
+            prior_creds = {
+                a.passkey_credential_id for a in existing.approvals if a.passkey_credential_id
+            }
+            if effective_reviewer.strip().lower() in prior_reviewers or (
+                cred_id is not None and cred_id in prior_creds
+            ):
+                self._ledger.append_event(
+                    event_type="SOD_VIOLATION_BLOCKED",
+                    severity="HIGH",
+                    actor=effective_reviewer,
+                    action_id=action_id,
+                    tool_name=existing.tool_name,
+                    atlas_technique="AML.T0048",
+                    detail="Segregation of Duties violation: duplicate reviewer or Passkey cannot satisfy k-of-n quorum",
+                    metadata={"credential_id": cred_id},
+                )
+                raise PermissionError(
+                    "Segregation of Duties violation: duplicate reviewer or Passkey cannot satisfy quorum"
+                )
+
+            sig = ApprovalSignature(
+                reviewer=effective_reviewer,
+                role=role,
+                decided_at_utc=now,
+                auth_method=auth_method,
+                passkey_credential_id=cred_id,
+                note=effective_note,
+            )
+            new_approvals = (*existing.approvals, sig)
+            roles_present = {a.role.strip().lower() for a in new_approvals if a.role}
+            missing_roles = [r for r in existing.required_roles if r.strip().lower() not in roles_present]
+            quorum_met = (len(new_approvals) >= existing.required_approvals) and (
+                len(missing_roles) == 0
+            )
+
             token = (
                 self._gate.mint_hitl_token(
                     existing.action_id,
@@ -302,34 +434,44 @@ class CommitRelayStore:
                     tier=existing.tier,
                     target_plane=existing.target_plane,
                 )
-                if approve
+                if quorum_met
                 else None
+            )
+            new_status = "APPROVED" if quorum_met else "PENDING_QUORUM"
+            quorum_note = (
+                effective_note or "Parameter-bound HMAC minted"
+                if quorum_met
+                else f"Quorum {len(new_approvals)}/{existing.required_approvals} collected"
+                + (f" (awaiting roles: {', '.join(missing_roles)})" if missing_roles else "")
             )
             updated = existing.model_copy(
                 update={
-                    "status": "APPROVED" if approve else "REJECTED",
+                    "status": new_status,
+                    "approvals": new_approvals,
                     "reviewer": effective_reviewer,
                     "decided_at_utc": now,
                     "approval_token": token,
                     "passkey_credential_id": cred_id,
                     "auth_method": auth_method,
-                    "decision_note": effective_note
-                    or ("Parameter-bound HMAC minted" if approve else "Quarantined by operator"),
+                    "decision_note": quorum_note,
                 }
             )
             self._ledger.update_proposal(action_id, updated.model_dump_json(), updated.status)
             self._records[action_id] = updated
             self._ledger.append_event(
-                event_type="COMMIT_APPROVED" if approve else "COMMIT_REJECTED",
-                severity="INFO" if approve else "HIGH",
+                event_type="COMMIT_APPROVED" if quorum_met else "QUORUM_APPROVAL_RECORDED",
+                severity="INFO",
                 actor=effective_reviewer,
                 action_id=updated.action_id,
                 tool_name=updated.tool_name,
-                atlas_technique="AML.T0051" if not approve else "AML.T0048",
-                detail=updated.decision_note,
+                atlas_technique="AML.T0048",
+                detail=quorum_note,
                 metadata={
                     "auth_method": auth_method,
+                    "role": role,
                     "passkey_credential_id": cred_id,
+                    "approvals_count": len(new_approvals),
+                    "required_approvals": existing.required_approvals,
                     "parameter_digest": updated.parameter_digest,
                 },
             )
@@ -479,6 +621,8 @@ def render_console_html(
     for rec in reversed(records):
         if rec.status == "PENDING":
             badge_color = "#f59e0b"
+        elif rec.status == "PENDING_QUORUM":
+            badge_color = "#a78bfa"
         elif rec.status == "APPROVED":
             badge_color = "#10b981"
         elif rec.status == "EXECUTED":
@@ -491,12 +635,17 @@ def render_console_html(
             if rec.tainted
             else '<span class="pill pill-ok">CONTROL_PLANE VERIFIED</span>'
         )
+        quorum_badge = (
+            f' <span class="pill pill-passkey">QUORUM {len(rec.approvals)}/{rec.required_approvals}</span>'
+            if rec.required_approvals > 1
+            else ""
+        )
         params_pretty = html.escape(json.dumps(rec.parameters, indent=2))
         safe_id = html.escape(rec.action_id, quote=True)
         safe_digest = html.escape(rec.parameter_digest, quote=True)
         safe_challenge = html.escape(rec.challenge_b64url, quote=True)
 
-        if rec.status == "PENDING":
+        if rec.status in ("PENDING", "PENDING_QUORUM"):
             controls_html = f"""
             <div class="actions">
               <button type="button" class="btn-approve" data-action-id="{safe_id}" data-digest="{safe_digest}" data-challenge="{safe_challenge}" data-approve="true">
@@ -536,7 +685,7 @@ def render_console_html(
                   {html.escape(rec.status)}
                 </span>
               </div>
-              <div class="taint-row">{taint_badge} <span class="muted">{html.escape(rec.taint_source_summary)}</span></div>
+              <div class="taint-row">{taint_badge}{quorum_badge} <span class="muted">{html.escape(rec.taint_source_summary)}</span></div>
               <pre>{params_pretty}</pre>
               <div class="digest">Bound Digest: <code>{safe_digest}</code></div>
               {controls_html}
@@ -1088,6 +1237,7 @@ def create_relay_http_server(
                             action_id,
                             approve=raw_approve,
                             reviewer=str(body.get("reviewer", "operator")),
+                            role=str(body["role"]) if body.get("role") else None,
                             note=str(body.get("note", "")),
                             expected_parameter_digest=expected_digest,
                             webauthn_assertion=assertion_obj,

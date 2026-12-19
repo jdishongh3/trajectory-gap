@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.5.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.6.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -28,6 +28,7 @@ from trajectory_gap.commit_ladder import (
     ProposedAction,
 )
 from trajectory_gap.commit_relay import (
+    ApprovalSignature,
     CommitRelayStore,
     PendingCommitRecord,
     compute_parameter_digest,
@@ -79,6 +80,14 @@ from trajectory_gap.passkey_auth import (
     p256_public_key_from_private,
     p256_verify,
 )
+from trajectory_gap.policy_engine import (
+    ParameterPredicate,
+    PolicyBundle,
+    PolicyEngine,
+    PolicyEvaluationResult,
+    PolicyRule,
+    compute_policy_digest,
+)
 from trajectory_gap.scorecard import (
     ControlAssessment,
     IncidentArtifactChecklist,
@@ -104,6 +113,7 @@ __all__ = [
     "AgentPlane",
     "AirlockRejectionError",
     "AirlockVerdict",
+    "ApprovalSignature",
     "AuditLedgerEvent",
     "BlastRadiusBudget",
     "CommitDecision",
@@ -128,11 +138,16 @@ __all__ = [
     "MemoryRollbackVault",
     "MemorySnapshot",
     "MemoryWriteBlockedError",
+    "ParameterPredicate",
     "PasskeyCredentialRecord",
     "PasskeyRegistry",
     "PasskeyVerificationResult",
     "PendingCommitRecord",
     "PinVerificationResult",
+    "PolicyBundle",
+    "PolicyEngine",
+    "PolicyEvaluationResult",
+    "PolicyRule",
     "ProposedAction",
     "ProxySecurityEvent",
     "RiskScorecardReport",
@@ -152,6 +167,7 @@ __all__ = [
     "compute_commit_challenge",
     "compute_manifest_digest",
     "compute_parameter_digest",
+    "compute_policy_digest",
     "create_http_mcp_proxy_server",
     "evaluate_25_point_scorecard",
     "evaluate_tcr_at_n",
@@ -169,4 +185,4 @@ __all__ = [
     "wilson_confidence_interval",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"

@@ -1,5 +1,5 @@
 """
-TrajectoryGate (`trajectory-gap` v0.5.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.6.0) Developer CLI.
 
 Commands:
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
@@ -9,7 +9,8 @@ Commands:
   trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
   trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
   trajectory-gap http-proxy     — Run the inline Streamable-HTTP/SSE MCP edge gateway proxy (`/mcp`, `/metrics`, `/traces`)
-  trajectory-gap relay          — Start the Out-of-Band Tier-3 & WebAuthn P-256 Console (supports `--db` SQLite WAL)
+  trajectory-gap relay          — Start the Out-of-Band Tier-3, Passkey & k-of-n Quorum Console (`--db`, `--policy`)
+  trajectory-gap policy-eval    — Evaluate a declarative Policy-as-Code bundle against a proposed tool call
   trajectory-gap audit-verify   — Verify cryptographic SHA-256 hash-chain integrity of a SQLite WAL audit ledger
   trajectory-gap audit-export   — Export SQLite WAL audit ledger to SIEM CEF, MITRE ATLAS JSONL, or OTLP/HTTP JSON
   trajectory-gap vault-demo     — Run Memory Plane poisoning, taint attribution & 72h forensic rollback demo
@@ -43,6 +44,7 @@ from trajectory_gap.mcp_lock import MCPLockDocument, build_mcp_lock, verify_mcp_
 from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
 from trajectory_gap.mcp_proxy import MCPStdioSecurityProxy, introspect_stdio_mcp_server
 from trajectory_gap.memory_vault import MemoryRollbackVault, MemoryWriteBlockedError
+from trajectory_gap.policy_engine import PolicyEngine
 from trajectory_gap.siem_exporter import (
     build_otlp_trace_payload,
     export_events_cef,
@@ -156,7 +158,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.5.0",
+        "version": "0.6.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -285,10 +287,24 @@ def main() -> None:
         help="Optional SQLite WAL database path for durable proposals, Passkeys, and audit ledger",
     )
     p_rel.add_argument(
+        "--policy",
+        default=None,
+        help="Optional Policy-as-Code JSON bundle path governing commit tiers, k-of-n quorums, and SoD",
+    )
+    p_rel.add_argument(
         "--require-passkey",
         action="store_true",
         help="Require asymmetric WebAuthn P-256 Passkey assertion for all TIER_3 approvals",
     )
+
+    p_peval = sub.add_parser(
+        "policy-eval",
+        help="Evaluate a Policy-as-Code JSON bundle against a proposed tool call.",
+    )
+    p_peval.add_argument("--policy", required=True, help="Path to Policy-as-Code JSON bundle")
+    p_peval.add_argument("--tool", required=True, help="Tool name")
+    p_peval.add_argument("--params", default="{}", help="JSON object of tool arguments")
+    p_peval.add_argument("--untainted", action="store_true", help="Mark context as untainted Control Plane")
 
     p_aver = sub.add_parser(
         "audit-verify",
@@ -410,11 +426,13 @@ def main() -> None:
                 file=sys.stderr,
             )
         slack_url = os.environ.get("SLACK_WEBHOOK_URL")
+        pol_engine = PolicyEngine.from_json_file(args.policy) if args.policy else None
         store = CommitRelayStore(
             signing_key=secret,
             slack_webhook_url=slack_url,
             passkey_rp_id=args.host,
             require_passkey_for_approve=args.require_passkey,
+            policy_engine=pol_engine,
             storage_path=args.db,
         )
         srv = create_relay_http_server(store, host=args.host, port=args.port)
@@ -424,6 +442,17 @@ def main() -> None:
         except KeyboardInterrupt:
             srv.server_close()
             store.close()
+        return
+
+    if args.command == "policy-eval":
+        engine = PolicyEngine.from_json_file(args.policy)
+        params = json.loads(args.params)
+        verdict = engine.evaluate(
+            tool_name=args.tool, parameters=params, tainted=(not args.untainted)
+        )
+        print(json.dumps(verdict.model_dump(), indent=2))
+        if verdict.effect == "DENY":
+            sys.exit(1)
         return
 
     if args.command == "audit-verify":
