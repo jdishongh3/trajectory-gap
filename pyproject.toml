@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "trajectory-gap"
-version = "0.2.0"
+version = "0.2.1"
 description = "TrajectoryGate Open-Core Reference Engine: mcp.lock SHA-256 Manifest Pinning, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and TCR@N Multi-Turn CI Evaluation."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   { name = "Jacob William Dishongh" }
 ]
@@ -28,7 +29,6 @@ classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Developers",
   "Intended Audience :: Information Technology",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",

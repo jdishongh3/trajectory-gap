@@ -13,3 +13,4 @@ venv/
 coverage.xml
 .env
 *.local.json
+commercial/outreach_packets/

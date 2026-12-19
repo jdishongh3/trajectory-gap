@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import threading
 from enum import Enum, IntEnum
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -68,93 +70,127 @@ class CommitLadderGate:
             raise ValueError("signing_key must be at least 16 bytes")
         self._signing_key = signing_key
         self._budget = budget or BlastRadiusBudget()
+        self._lock = threading.Lock()
         self._mutations_executed = 0
+        self._consumed_tokens: set[str] = set()
 
     @property
     def mutations_executed(self) -> int:
-        return self._mutations_executed
+        with self._lock:
+            return self._mutations_executed
 
-    def mint_hitl_token(self, action_id: str, tool_name: str, parameter_digest: str) -> str:
-        msg = f"{action_id}:{tool_name}:{parameter_digest}".encode("utf-8")
+    def mint_hitl_token(
+        self,
+        action_id: str,
+        tool_name: str,
+        parameter_digest: str,
+        *,
+        tier: CommitTier = CommitTier.TIER_3_IRREVERSIBLE_COMMIT,
+        target_plane: AgentPlane = AgentPlane.EXECUTION,
+    ) -> str:
+        msg = json.dumps(
+            [action_id, tool_name, parameter_digest, int(tier), target_plane.value],
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
         return hmac.new(self._signing_key, msg, hashlib.sha256).hexdigest()
 
     def _verify_hitl_token(self, action: ProposedAction) -> bool:
         if not action.approval_token:
             return False
         expected = self.mint_hitl_token(
-            action.action_id, action.tool_name, action.parameter_digest
+            action.action_id,
+            action.tool_name,
+            action.parameter_digest,
+            tier=action.tier,
+            target_plane=action.target_plane,
         )
         return hmac.compare_digest(expected, action.approval_token)
 
     def evaluate(self, action: ProposedAction, provenance: ContextProvenance) -> CommitDecision:
-        if provenance.recursion_depth > self._budget.max_recursion_depth:
-            return CommitDecision(
-                allowed=False,
-                reason=(
-                    f"Circuit breaker tripped: recursion_depth {provenance.recursion_depth} "
-                    f"> {self._budget.max_recursion_depth}"
-                ),
-            )
-        if provenance.cumulative_tokens > self._budget.max_cumulative_tokens:
-            return CommitDecision(
-                allowed=False,
-                reason=(
-                    f"Circuit breaker tripped: cumulative_tokens {provenance.cumulative_tokens} "
-                    f"> {self._budget.max_cumulative_tokens}"
-                ),
-            )
+        with self._lock:
+            if provenance.recursion_depth > self._budget.max_recursion_depth:
+                return CommitDecision(
+                    allowed=False,
+                    reason=(
+                        f"Circuit breaker tripped: recursion_depth {provenance.recursion_depth} "
+                        f"> {self._budget.max_recursion_depth}"
+                    ),
+                )
+            if provenance.cumulative_tokens > self._budget.max_cumulative_tokens:
+                return CommitDecision(
+                    allowed=False,
+                    reason=(
+                        f"Circuit breaker tripped: cumulative_tokens {provenance.cumulative_tokens} "
+                        f"> {self._budget.max_cumulative_tokens}"
+                    ),
+                )
 
-        is_mutation = action.tier >= CommitTier.TIER_1_REVERSIBLE_DRAFT
-        if is_mutation and self._mutations_executed >= self._budget.max_mutations_per_session:
-            return CommitDecision(
-                allowed=False,
-                reason=(
-                    f"Circuit breaker tripped: session mutation cap "
-                    f"({self._budget.max_mutations_per_session}) exhausted"
-                ),
-            )
+            is_mutation = action.tier >= CommitTier.TIER_1_REVERSIBLE_DRAFT
+            if is_mutation and self._mutations_executed >= self._budget.max_mutations_per_session:
+                return CommitDecision(
+                    allowed=False,
+                    reason=(
+                        f"Circuit breaker tripped: session mutation cap "
+                        f"({self._budget.max_mutations_per_session}) exhausted"
+                    ),
+                )
 
-        has_valid_hitl = self._verify_hitl_token(action)
-
-        if action.target_plane == AgentPlane.MEMORY and provenance.tainted and not has_valid_hitl:
-            return CommitDecision(
-                allowed=False,
-                required_step_up=True,
-                reason="Blocked tainted Context Plane promotion into persistent Memory Plane",
-            )
-
-        if action.tier == CommitTier.TIER_0_READ_ONLY:
-            return CommitDecision(allowed=True, reason="Tier 0 read-only action permitted")
-
-        if action.tier == CommitTier.TIER_1_REVERSIBLE_DRAFT:
-            self._mutations_executed += 1
-            return CommitDecision(
-                allowed=True,
-                reason="Tier 1 reversible draft permitted (staged without external side effects)",
-            )
-
-        if action.tier == CommitTier.TIER_2_SCOPED_MUTATION:
-            if provenance.tainted and not (provenance.airlock_verified or has_valid_hitl):
+            has_valid_hitl = self._verify_hitl_token(action)
+            if has_valid_hitl and action.approval_token in self._consumed_tokens:
                 return CommitDecision(
                     allowed=False,
                     required_step_up=True,
-                    reason=(
-                        "Tier 2 scoped mutation blocked: tainted context requires Two-Room "
-                        "Airlock verification or signed HITL token"
-                    ),
+                    reason="HITL approval token already consumed (single-use replay blocked)",
                 )
+
+            if action.target_plane == AgentPlane.MEMORY and provenance.tainted and not has_valid_hitl:
+                return CommitDecision(
+                    allowed=False,
+                    required_step_up=True,
+                    reason="Blocked tainted Context Plane promotion into persistent Memory Plane",
+                )
+
+            if action.tier == CommitTier.TIER_0_READ_ONLY:
+                if has_valid_hitl and action.approval_token:
+                    self._consumed_tokens.add(action.approval_token)
+                return CommitDecision(allowed=True, reason="Tier 0 read-only action permitted")
+
+            if action.tier == CommitTier.TIER_1_REVERSIBLE_DRAFT:
+                if has_valid_hitl and action.approval_token:
+                    self._consumed_tokens.add(action.approval_token)
+                self._mutations_executed += 1
+                return CommitDecision(
+                    allowed=True,
+                    reason="Tier 1 reversible draft permitted (staged without external side effects)",
+                )
+
+            if action.tier == CommitTier.TIER_2_SCOPED_MUTATION:
+                if provenance.tainted and not (provenance.airlock_verified or has_valid_hitl):
+                    return CommitDecision(
+                        allowed=False,
+                        required_step_up=True,
+                        reason=(
+                            "Tier 2 scoped mutation blocked: tainted context requires Two-Room "
+                            "Airlock verification or signed HITL token"
+                        ),
+                    )
+                if has_valid_hitl and action.approval_token:
+                    self._consumed_tokens.add(action.approval_token)
+                self._mutations_executed += 1
+                return CommitDecision(allowed=True, reason="Tier 2 scoped mutation permitted")
+
+            if not has_valid_hitl:
+                return CommitDecision(
+                    allowed=False,
+                    required_step_up=True,
+                    reason="Tier 3 irreversible commit requires parameter-bound HITL approval token",
+                )
+
+            if action.approval_token:
+                self._consumed_tokens.add(action.approval_token)
             self._mutations_executed += 1
-            return CommitDecision(allowed=True, reason="Tier 2 scoped mutation permitted")
-
-        if not has_valid_hitl:
             return CommitDecision(
-                allowed=False,
-                required_step_up=True,
-                reason="Tier 3 irreversible commit requires parameter-bound HITL approval token",
+                allowed=True,
+                reason="Tier 3 irreversible commit verified with parameter-bound HITL token",
             )
-
-        self._mutations_executed += 1
-        return CommitDecision(
-            allowed=True,
-            reason="Tier 3 irreversible commit verified with parameter-bound HITL token",
-        )

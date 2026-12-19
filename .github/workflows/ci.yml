@@ -33,3 +33,14 @@ jobs:
           python -m trajectory_gap.cli verify --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock
       - name: Run Rogue Wire Commit Relay automated simulation
         run: python examples/live_rogue_wire_demo.py --auto-demo
+      - name: Smoke-test composite GitHub Action (action.yml)
+        if: matrix.python-version == '3.12'
+        uses: ./
+        with:
+          config-path: "examples/sample_mcp.json"
+          lockfile-path: "examples/sample_mcp.lock"
+      - name: Smoke-test Official MCP Registry auditor (offline fixture)
+        run: |
+          python scripts/audit_mcp_registry.py --offline-fixture --limit 50 --out-dir "${RUNNER_TEMP}/audit-check"
+          test -s "${RUNNER_TEMP}/audit-check/mcp_registry_audit.json"
+          test -s "${RUNNER_TEMP}/audit-check/MCP_REGISTRY_AUDIT.md"

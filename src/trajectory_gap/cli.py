@@ -1,5 +1,5 @@
 """
-TrajectoryGate (`trajectory-gap` v0.2.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.2.1) Developer CLI.
 
 Commands:
   trajectory-gap demo    — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -135,7 +136,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -227,9 +228,15 @@ def main() -> None:
         return
 
     if args.command == "relay":
-        secret = os.environ.get(
-            "TRAJECTORYGATE_SIGNING_KEY", "trajectorygate-local-dev-signing-key-2026"
-        ).encode("utf-8")
+        env_secret = os.environ.get("TRAJECTORYGATE_SIGNING_KEY")
+        if env_secret:
+            secret = env_secret.encode("utf-8")
+        else:
+            secret = secrets.token_bytes(32)
+            print(
+                "[Warning] TRAJECTORYGATE_SIGNING_KEY not set; generated ephemeral 32-byte signing key for this session.",
+                file=sys.stderr,
+            )
         slack_url = os.environ.get("SLACK_WEBHOOK_URL")
         store = CommitRelayStore(signing_key=secret, slack_webhook_url=slack_url)
         srv = create_relay_http_server(store, host=args.host, port=args.port)

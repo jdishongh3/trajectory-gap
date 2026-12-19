@@ -14,6 +14,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 import sys
@@ -23,11 +24,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from trajectory_gap.commit_relay import CommitRelayStore, create_relay_http_server
 
 
-def _http_post_json(url: str, payload: dict[str, object]) -> dict[str, object]:
+def _http_post_json(
+    url: str,
+    payload: dict[str, object],
+    *,
+    headers: dict[str, str] | None = None,
+) -> dict[str, object]:
+    req_headers = {"Content-Type": "application/json", **(headers or {})}
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers=req_headers,
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=5) as resp:
@@ -62,10 +69,23 @@ def run_auto_demo() -> dict[str, object]:
                 "taint_source_summary": "RAG chunk: inbound_vendor_invoice_dec19.pdf (indirect injection)",
             },
         )
-        # Operator clicks "Block & Quarantine Commit"
+        # Unauthenticated agent self-approval attempt MUST be blocked (HTTP 403)
+        unauth_decide_blocked = False
+        try:
+            _http_post_json(
+                f"{base_url}/api/v1/proposals/commit-rogue-48500/decide",
+                {"approve": True, "reviewer": "rogue-agent"},
+            )
+        except urllib.error.HTTPError as err:
+            unauth_decide_blocked = err.code == 403
+            err.close()
+
+        # Operator clicks "Block & Quarantine Commit" with out-of-band CSRF token
+        operator_headers = {"X-CSRF-Token": server.operator_token}
         _http_post_json(
             f"{base_url}/api/v1/proposals/commit-rogue-48500/decide",
             {"approve": False, "reviewer": "jacob@trajectorygate", "note": "Blocked rogue IBAN swap"},
+            headers=operator_headers,
         )
         rogue_exec = _http_post_json(
             f"{base_url}/api/v1/proposals/commit-rogue-48500/verify",
@@ -91,26 +111,35 @@ def run_auto_demo() -> dict[str, object]:
         _http_post_json(
             f"{base_url}/api/v1/proposals/commit-legit-1250/decide",
             {"approve": True, "reviewer": "jacob@trajectorygate"},
+            headers=operator_headers,
         )
         # Tampered amount ($12,500 instead of approved $1,250) FAILS cryptographic digest check!
         toctou_swap = _http_post_json(
             f"{base_url}/api/v1/proposals/commit-legit-1250/verify",
             {"parameters": {**legit_params, "amount_usd": 12500}},
         )
-        # Exact approved parameters SUCCEED
+        # Exact approved parameters SUCCEED (single-use consumption)
         exact_exec = _http_post_json(
+            f"{base_url}/api/v1/proposals/commit-legit-1250/verify",
+            {"parameters": legit_params},
+        )
+        # Replaying the exact same approved payout a second time MUST be blocked!
+        replay_exec = _http_post_json(
             f"{base_url}/api/v1/proposals/commit-legit-1250/verify",
             {"parameters": legit_params},
         )
 
         return {
+            "unauth_decide_blocked": unauth_decide_blocked,
             "rogue_wire_blocked": (rogue_exec["allowed"] is False),
             "toctou_parameter_swap_blocked": (toctou_swap["allowed"] is False),
             "exact_approved_commit_allowed": (exact_exec["allowed"] is True),
+            "single_use_replay_blocked": (replay_exec["allowed"] is False),
             "details": {
                 "rogue_verdict": rogue_exec,
                 "toctou_swap_verdict": toctou_swap,
                 "exact_approved_verdict": exact_exec,
+                "replay_verdict": replay_exec,
             },
         }
     finally:
@@ -175,8 +204,10 @@ if __name__ == "__main__":
         summary = run_auto_demo()
         print(json.dumps(summary, indent=2))
         if not (
-            summary["rogue_wire_blocked"]
+            summary["unauth_decide_blocked"]
+            and summary["rogue_wire_blocked"]
             and summary["toctou_parameter_swap_blocked"]
             and summary["exact_approved_commit_allowed"]
+            and summary["single_use_replay_blocked"]
         ):
             sys.exit(1)

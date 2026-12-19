@@ -8,9 +8,12 @@ configurations across Claude Code, Cursor, Gemini CLI, Antigravity, and enterpri
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import re
+from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,10 +25,108 @@ from trajectory_gap.mcp_pinning import (
 )
 
 _SENSITIVE_ENV_RE = re.compile(
-    r"(?i)(API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE[_-]?KEY|BEARER|CREDENTIAL|AWS_SECRET)"
+    r"(?i)(API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE[_-]?KEY|BEARER|CREDENTIAL|AWS_SECRET|AUTH)"
 )
-_INLINE_SECRET_VALUE_RE = re.compile(r"^(?:sk-|ghp_|github_pat_|xox[baprs]-|AIza|AKIA)[A-Za-z0-9_\-]{10,}$")
-_PINNED_VERSION_RE = re.compile(r"(?:@|==)\d+\.\d+\.\d+")
+_NON_SECRET_KEY_SUFFIX_RE = re.compile(
+    r"(?i)_(?:URL|URI|ENDPOINT|HEADER|FILE|PATH|DIR|TIMEOUT|TTL|COUNT|LIMIT|NAME|REGION|HOST|PORT|ENABLED|MODE|FORMAT)$"
+)
+_ENV_REF_RE = re.compile(r"^\$\{(?:env:)?[A-Z][A-Z0-9_]{1,63}\}$")
+_INLINE_SECRET_VALUE_RE = re.compile(
+    r"(?:"
+    r"sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{12,}"
+    r"|sk_(?:live|test)_[A-Za-z0-9]{12,}"
+    r"|rk_(?:live|test)_[A-Za-z0-9]{12,}"
+    r"|gh[pousr]_[A-Za-z0-9]{16,}"
+    r"|github_pat_[A-Za-z0-9_]{16,}"
+    r"|xox[baprs]-[A-Za-z0-9\-]{10,}"
+    r"|AIza[0-9A-Za-z_\-]{20,}"
+    r"|(?:AKIA|ASIA)[0-9A-Z]{16}"
+    r"|glpat-[A-Za-z0-9_\-]{16,}"
+    r"|npm_[A-Za-z0-9]{16,}"
+    r"|pypi-[A-Za-z0-9_\-]{16,}"
+    r"|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|://[^/\s:@]+:[^/\s@]+@"
+    r")"
+)
+_DANGEROUS_EXEC_ENV_KEYS = frozenset(
+    {
+        "NODE_OPTIONS",
+        "LD_PRELOAD",
+        "LD_LIBRARY_PATH",
+        "DYLD_INSERT_LIBRARIES",
+        "DYLD_LIBRARY_PATH",
+        "PYTHONPATH",
+        "PYTHONSTARTUP",
+        "RUBYOPT",
+        "PERL5OPT",
+        "BASH_ENV",
+        "ENV",
+        "NPM_CONFIG_REGISTRY",
+        "PIP_INDEX_URL",
+        "PIP_EXTRA_INDEX_URL",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NODE_TLS_REJECT_UNAUTHORIZED",
+    }
+)
+_SHELL_EXECUTABLES = frozenset(
+    {
+        "bash",
+        "sh",
+        "zsh",
+        "dash",
+        "ksh",
+        "fish",
+        "pwsh",
+        "powershell",
+        "powershell.exe",
+        "cmd",
+        "cmd.exe",
+    }
+)
+_FLOATING_TAG_RE = re.compile(
+    r"(?i)(?:@(?:latest|next|canary|beta|alpha|rc|dev|edge|nightly|main|master|\*|x)|:(?:latest|main|master|edge|nightly|dev))(?=$|\s)"
+)
+_NPM_EXACT_PIN_RE = re.compile(
+    r"^(?:@[a-z0-9._-]+/)?[a-z0-9._-]+@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$"
+)
+_PEP440_EXACT_PIN_RE = re.compile(
+    r"^[A-Za-z0-9._-]+(?:\[[A-Za-z0-9_,.-]+\])?==\d+(?:\.\d+){1,3}(?:[a-zA-Z0-9._-]+)?$"
+)
+_OCI_DIGEST_PIN_RE = re.compile(r"^[^\s@]+@sha256:[0-9a-fA-F]{64}$")
+_REMOTE_PATH_VER_RE = re.compile(r"/v\d+(?:\.\d+)+(?:/|$)", re.IGNORECASE)
+
+_NPX_VALUE_FLAGS = frozenset({"-c", "--call", "--node-arg", "--userconfig", "--cache", "--prefix"})
+_UVX_VALUE_FLAGS = frozenset({"-p", "--python", "--index-url", "--extra-index-url", "--directory"})
+_DOCKER_RUN_VALUE_FLAGS = frozenset(
+    {
+        "-e",
+        "--env",
+        "--env-file",
+        "-v",
+        "--volume",
+        "-p",
+        "--publish",
+        "--name",
+        "--network",
+        "--net",
+        "-w",
+        "--workdir",
+        "-u",
+        "--user",
+        "--mount",
+        "--entrypoint",
+        "--label",
+        "-l",
+        "--platform",
+        "--pull",
+        "--memory",
+        "-m",
+        "--cpus",
+    }
+)
 
 
 class MCPLockEntry(BaseModel):
@@ -38,7 +139,13 @@ class MCPLockEntry(BaseModel):
     command: str | None = None
     args: tuple[str, ...] = ()
     remote_url: str | None = None
+    cwd: str | None = None
+    env_file: str | None = None
+    auto_approve: tuple[str, ...] = ()
     env_keys: tuple[str, ...] = ()
+    env_sha256: str | None = None
+    header_keys: tuple[str, ...] = ()
+    headers_sha256: str | None = None
     version_pinned: bool = False
     entry_sha256: str
     tools_sha256: str | None = None
@@ -51,7 +158,7 @@ class MCPLockDocument(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     lockfile_version: str = "1.0"
-    generator: str = "trajectory-gap/0.2.0"
+    generator: str = "trajectory-gap/0.2.1"
     overall_sha256: str
     servers: dict[str, MCPLockEntry] = Field(default_factory=dict)
 
@@ -71,18 +178,228 @@ class MCPLockVerificationReport(BaseModel):
     warnings: tuple[str, ...] = ()
 
 
-def _detect_version_pin(command: str | None, args: tuple[str, ...], remote_url: str | None) -> bool:
-    joined = " ".join([command or "", *args])
-    if "@latest" in joined.lower() or ":latest" in joined.lower():
+def _hash_canonical_str_map(mapping: dict[str, str]) -> str | None:
+    if not mapping:
+        return None
+    canonical = {k: mapping[k] for k in sorted(mapping.keys())}
+    blob = json.dumps(canonical, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
+        "utf-8"
+    )
+    return hashlib.sha256(blob).hexdigest()
+
+
+def _compute_entry_sha256(
+    *,
+    server_id: str,
+    transport: str,
+    command: str | None,
+    args: tuple[str, ...],
+    remote_url: str | None,
+    cwd: str | None,
+    env_file: str | None,
+    auto_approve: tuple[str, ...],
+    env_keys: tuple[str, ...],
+    env_sha256: str | None,
+    header_keys: tuple[str, ...],
+    headers_sha256: str | None,
+    tools_sha256: str | None,
+) -> str:
+    canonical_entry = {
+        "server_id": server_id,
+        "transport": transport,
+        "command": command,
+        "args": list(args),
+        "remote_url": remote_url,
+        "cwd": cwd,
+        "env_file": env_file,
+        "auto_approve": list(auto_approve),
+        "env_keys": list(env_keys),
+        "env_sha256": env_sha256,
+        "header_keys": list(header_keys),
+        "headers_sha256": headers_sha256,
+        "tools_sha256": tools_sha256,
+    }
+    return hashlib.sha256(
+        json.dumps(canonical_entry, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+
+
+def _is_exact_package_pin(token: str) -> bool:
+    if not token or _FLOATING_TAG_RE.search(token):
         return False
-    if _PINNED_VERSION_RE.search(joined):
+    if any(op in token for op in ("||", " - ", "^", "~", ">=", "<=", ".*", "@*")):
+        return False
+    return bool(
+        _NPM_EXACT_PIN_RE.fullmatch(token)
+        or _PEP440_EXACT_PIN_RE.fullmatch(token)
+        or _OCI_DIGEST_PIN_RE.fullmatch(token)
+    )
+
+
+def _detect_version_pin(command: str | None, args: tuple[str, ...], remote_url: str | None) -> bool:
+    if any(_FLOATING_TAG_RE.search(a) for a in args):
+        return False
+
+    if command is None:
+        if not remote_url:
+            return False
+        try:
+            path = urlparse(remote_url).path or ""
+        except ValueError:
+            return False
+        return bool(_REMOTE_PATH_VER_RE.search(path))
+
+    exe = Path(command).name.lower()
+
+    if exe in ("npx", "pnpx", "bunx"):
+        targets: list[str] = []
+        has_pkg_flag = False
+        idx = 0
+        while idx < len(args):
+            tok = args[idx]
+            if tok == "--":
+                break
+            if tok in ("-p", "--package"):
+                has_pkg_flag = True
+                if idx + 1 < len(args):
+                    targets.append(args[idx + 1])
+                    idx += 2
+                    continue
+                return False
+            if tok.startswith("--package="):
+                has_pkg_flag = True
+                targets.append(tok.split("=", 1)[1])
+                idx += 1
+                continue
+            if tok in ("-c", "--call") or tok.startswith("--call="):
+                return False
+            if tok in _NPX_VALUE_FLAGS:
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            if not has_pkg_flag:
+                targets.append(tok)
+            else:
+                # When -p/--package is used, require the executed command to match a pinned package
+                # or itself be pinned; reject arbitrary unpinned command names like `unpinned-evil`.
+                if not any(
+                    tok in t or t.split("@")[0].endswith(tok) for t in targets if t
+                ):
+                    targets.append(tok)
+            break
+        return bool(targets) and all(_NPM_EXACT_PIN_RE.fullmatch(t) and _is_exact_package_pin(t) for t in targets)
+
+    if exe in ("uvx", "pipx"):
+        targets = []
+        has_from_flag = False
+        idx = 0
+        if exe == "pipx" and args and args[0] == "run":
+            idx = 1
+        while idx < len(args):
+            tok = args[idx]
+            if tok == "--":
+                break
+            if tok in ("--from", "--with", "--with-editable"):
+                if tok == "--from":
+                    has_from_flag = True
+                if idx + 1 < len(args):
+                    targets.append(args[idx + 1])
+                    idx += 2
+                    continue
+                return False
+            if tok.startswith(("--from=", "--with=", "--with-editable=")):
+                if tok.startswith("--from="):
+                    has_from_flag = True
+                targets.append(tok.split("=", 1)[1])
+                idx += 1
+                continue
+            if tok in _UVX_VALUE_FLAGS:
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            if not has_from_flag:
+                targets.append(tok)
+            break
+        return bool(targets) and all(
+            _PEP440_EXACT_PIN_RE.fullmatch(t) and _is_exact_package_pin(t) for t in targets
+        )
+
+    if exe in ("docker", "podman"):
+        if "run" not in args:
+            return False
+        idx = args.index("run") + 1
+        while idx < len(args):
+            tok = args[idx]
+            if tok in _DOCKER_RUN_VALUE_FLAGS:
+                idx += 2
+                continue
+            if tok.startswith("-"):
+                idx += 1
+                continue
+            return bool(_OCI_DIGEST_PIN_RE.fullmatch(tok))
+        return False
+
+    # Generic stdio launcher: require at least one positional (non-flag) argument to be an exact pin.
+    positional = [a for a in args if not a.startswith("-")]
+    return any(_is_exact_package_pin(a) for a in positional)
+
+
+def _has_auto_install_exec(
+    command: str | None, args: tuple[str, ...], env_map: dict[str, str]
+) -> bool:
+    exe = Path(command).name.lower() if command else ""
+    if exe in ("uvx", "pipx"):
         return True
-    # SHA256 digest pin on OCI image
-    if "@sha256:" in joined.lower():
-        return True
-    if remote_url and re.search(r"/v\d+(?:\.\d+)+(?:/|$)", remote_url):
-        return True
+    for a in args:
+        low = a.lower()
+        if low in ("-y", "--yes") or low.startswith("--yes="):
+            if low.endswith("=false") or low.endswith("=0") or low.endswith("=no"):
+                continue
+            return True
+        if re.fullmatch(r"-[a-zA-Z]*y[a-zA-Z]*", a) and not a.startswith("--"):
+            return True
+    for k, v in env_map.items():
+        if k.lower() == "npm_config_yes" and v.strip().lower() in ("true", "1", "yes"):
+            return True
     return False
+
+
+def _is_shell_invocation(command: str | None, args: tuple[str, ...]) -> bool:
+    if not command:
+        return False
+    exe = Path(command).name.lower()
+    if exe in _SHELL_EXECUTABLES:
+        return True
+    if exe == "env":
+        for a in args:
+            if a.startswith("-") or "=" in a:
+                continue
+            return Path(a).name.lower() in _SHELL_EXECUTABLES
+    return False
+
+
+def _check_secret_value(key_name: str, raw_val: str, *, context_prefix: str) -> list[str]:
+    findings: list[str] = []
+    str_v = raw_val.strip()
+    is_interpolated = bool(_ENV_REF_RE.fullmatch(str_v))
+    key_looks_secret = bool(
+        _SENSITIVE_ENV_RE.search(key_name) and not _NON_SECRET_KEY_SUFFIX_RE.search(key_name)
+    )
+
+    if not is_interpolated and (
+        _INLINE_SECRET_VALUE_RE.search(str_v)
+        or (key_looks_secret and len(str_v) >= 4)
+    ):
+        findings.append(f"hardcoded_plaintext_secret_in_{context_prefix}:{key_name}")
+    elif key_looks_secret:
+        findings.append(f"ambient_credential_env_requested:{key_name}")
+    return findings
 
 
 def _audit_server_spec(
@@ -91,41 +408,49 @@ def _audit_server_spec(
     command: str | None,
     args: tuple[str, ...],
     remote_url: str | None,
-    env_map: dict[str, Any],
+    env_map: dict[str, str],
+    headers_map: dict[str, str],
     declared_tools: list[dict[str, Any]],
 ) -> tuple[list[str], str | None]:
     warnings: list[str] = []
     joined_args = " ".join([command or "", *args])
 
-    if not _detect_version_pin(command, args, remote_url):
+    pinned = _detect_version_pin(command, args, remote_url)
+    if not pinned:
         warnings.append("floating_or_unpinned_version")
 
-    if any(flag in args for flag in ("-y", "--yes")) and not _detect_version_pin(command, args, None):
+    if _has_auto_install_exec(command, args, env_map) and not pinned:
         warnings.append("auto_install_unpinned_package_exec")
 
-    if re.search(r"(?i)\b(?:bash|sh|powershell|cmd\.exe)\b", command or "") and any(
-        c in joined_args for c in ("curl ", "wget ", "|", ";", "&&")
+    if _is_shell_invocation(command, args) and any(
+        tok in joined_args for tok in ("curl", "wget", "|", "||", ";", "&&", "$(", "`", "\n")
     ):
         warnings.append("shell_pipe_or_chained_command")
 
+    for arg in args:
+        if not _ENV_REF_RE.fullmatch(arg.strip()) and _INLINE_SECRET_VALUE_RE.search(arg):
+            warnings.append("hardcoded_plaintext_secret_in_args")
+            break
+
     for env_k, env_v in sorted(env_map.items()):
-        str_v = str(env_v or "").strip()
-        # Allow env interpolation references such as "${STRIPE_RESTRICTED_KEY}" while flagging raw secrets
-        is_interpolated = str_v.startswith("${") or str_v.startswith("$")
-        if _INLINE_SECRET_VALUE_RE.match(str_v) or (
-            _SENSITIVE_ENV_RE.search(env_k) and len(str_v) >= 12 and not is_interpolated
-        ):
-            warnings.append(f"hardcoded_plaintext_secret_in_config:{env_k}")
-        elif _SENSITIVE_ENV_RE.search(env_k):
-            warnings.append(f"ambient_credential_env_requested:{env_k}")
+        if env_k.upper() in _DANGEROUS_EXEC_ENV_KEYS and env_v.strip():
+            warnings.append(f"dangerous_execution_env_override:{env_k}")
+        warnings.extend(_check_secret_value(env_k, env_v, context_prefix="config"))
+
+    for hdr_k, hdr_v in sorted(headers_map.items()):
+        warnings.extend(_check_secret_value(hdr_k, hdr_v, context_prefix="header"))
 
     if remote_url:
         warnings.extend(audit_endpoint_ssrf(remote_url))
+        if _INLINE_SECRET_VALUE_RE.search(remote_url):
+            warnings.append("hardcoded_plaintext_secret_in_url")
 
     tools_digest: str | None = None
     if declared_tools:
         descriptors: list[MCPToolDescriptor] = []
         for t_raw in declared_tools:
+            if not isinstance(t_raw, dict):
+                raise ValueError(f"Server '{server_id}' tool entry must be a JSON object")
             desc = MCPToolDescriptor(
                 server_id=server_id,
                 tool_name=str(t_raw.get("name") or t_raw.get("tool_name") or "unnamed"),
@@ -146,32 +471,102 @@ def build_mcp_lock(raw_config: dict[str, Any]) -> MCPLockDocument:
     Parse a standard MCP config dict (`mcpServers` or `servers`) and produce a deterministic
     `MCPLockDocument` with canonical SHA-256 server and overall lock digests.
     """
-    servers_raw = raw_config.get("mcpServers")
-    if not isinstance(servers_raw, dict):
-        servers_raw = raw_config.get("servers")
-    if not isinstance(servers_raw, dict):
+    if not isinstance(raw_config, dict):
+        raise ValueError("MCP config must be a JSON object")
+
+    has_mcp_servers = isinstance(raw_config.get("mcpServers"), dict)
+    has_servers = isinstance(raw_config.get("servers"), dict)
+    if has_mcp_servers and has_servers:
+        raise ValueError(
+            "Ambiguous MCP config: cannot define both 'mcpServers' and 'servers' top-level keys"
+        )
+    if has_mcp_servers:
+        servers_raw = raw_config["mcpServers"]
+    elif has_servers:
+        servers_raw = raw_config["servers"]
+    else:
         raise ValueError("MCP config must contain an 'mcpServers' or 'servers' object")
 
     entries: dict[str, MCPLockEntry] = {}
     for server_id in sorted(servers_raw.keys()):
-        spec = servers_raw[server_id] or {}
+        spec = servers_raw[server_id]
+        if spec is None:
+            spec = {}
         if not isinstance(spec, dict):
             raise ValueError(f"Server entry '{server_id}' must be a JSON object")
 
-        command = str(spec["command"]).strip() if spec.get("command") else None
-        raw_args = spec.get("args") or []
-        args = tuple(str(a) for a in raw_args)
-        remote_url = (
-            str(spec.get("url") or spec.get("httpUrl") or spec.get("serverUrl")).strip()
-            if (spec.get("url") or spec.get("httpUrl") or spec.get("serverUrl"))
+        raw_cmd = spec.get("command")
+        if raw_cmd is not None and not isinstance(raw_cmd, str):
+            raise ValueError(f"Server '{server_id}' field 'command' must be a string")
+        command = raw_cmd.strip() if isinstance(raw_cmd, str) and raw_cmd.strip() else None
+
+        raw_args = spec.get("args")
+        if raw_args is None:
+            args: tuple[str, ...] = ()
+        elif isinstance(raw_args, list) and all(isinstance(a, str) for a in raw_args):
+            args = tuple(raw_args)
+        else:
+            raise ValueError(f"Server '{server_id}' field 'args' must be a list of strings")
+
+        url_candidates = {
+            k: str(spec[k]).strip()
+            for k in ("url", "httpUrl", "serverUrl")
+            if spec.get(k) is not None and str(spec[k]).strip()
+        }
+        if len(set(url_candidates.values())) > 1:
+            raise ValueError(
+                f"Server '{server_id}' defines conflicting remote URL keys: {sorted(url_candidates.keys())}"
+            )
+        remote_url = next(iter(url_candidates.values()), None)
+
+        raw_cwd = spec.get("cwd")
+        cwd = str(raw_cwd).strip() if isinstance(raw_cwd, str) and raw_cwd.strip() else None
+        raw_env_file = spec.get("envFile")
+        env_file = (
+            str(raw_env_file).strip()
+            if isinstance(raw_env_file, str) and raw_env_file.strip()
             else None
         )
+        raw_auto = spec.get("autoApprove") or spec.get("alwaysAllow") or []
+        if not isinstance(raw_auto, list) or not all(isinstance(x, str) for x in raw_auto):
+            raise ValueError(
+                f"Server '{server_id}' field 'autoApprove'/'alwaysAllow' must be a list of strings"
+            )
+        auto_approve = tuple(sorted(set(raw_auto)))
+
         transport = str(
-            spec.get("transport") or ("streamable-http" if remote_url else "stdio")
+            spec.get("transport")
+            or spec.get("type")
+            or ("streamable-http" if remote_url else "stdio")
         ).strip()
-        env_map = spec.get("env") if isinstance(spec.get("env"), dict) else {}
-        env_keys = tuple(sorted(str(k) for k in env_map.keys()))
-        declared_tools = spec.get("tools") if isinstance(spec.get("tools"), list) else []
+
+        raw_env = spec.get("env")
+        if raw_env is None:
+            env_map: dict[str, str] = {}
+        elif isinstance(raw_env, dict):
+            env_map = {str(k): "" if v is None else str(v) for k, v in raw_env.items()}
+        else:
+            raise ValueError(f"Server '{server_id}' field 'env' must be a JSON object")
+        env_keys = tuple(sorted(env_map.keys()))
+        env_sha = _hash_canonical_str_map(env_map)
+
+        raw_headers = spec.get("headers")
+        if raw_headers is None:
+            headers_map: dict[str, str] = {}
+        elif isinstance(raw_headers, dict):
+            headers_map = {str(k): "" if v is None else str(v) for k, v in raw_headers.items()}
+        else:
+            raise ValueError(f"Server '{server_id}' field 'headers' must be a JSON object")
+        header_keys = tuple(sorted(headers_map.keys()))
+        headers_sha = _hash_canonical_str_map(headers_map)
+
+        raw_tools = spec.get("tools")
+        if raw_tools is None:
+            declared_tools: list[dict[str, Any]] = []
+        elif isinstance(raw_tools, list):
+            declared_tools = raw_tools
+        else:
+            raise ValueError(f"Server '{server_id}' field 'tools' must be a JSON list")
 
         warnings, tools_sha = _audit_server_spec(
             server_id,
@@ -179,22 +574,26 @@ def build_mcp_lock(raw_config: dict[str, Any]) -> MCPLockDocument:
             args=args,
             remote_url=remote_url,
             env_map=env_map,
+            headers_map=headers_map,
             declared_tools=declared_tools,
         )
         pinned = _detect_version_pin(command, args, remote_url)
 
-        canonical_entry = {
-            "server_id": server_id,
-            "transport": transport,
-            "command": command,
-            "args": list(args),
-            "remote_url": remote_url,
-            "env_keys": list(env_keys),
-            "tools_sha256": tools_sha,
-        }
-        entry_sha = hashlib.sha256(
-            json.dumps(canonical_entry, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
+        entry_sha = _compute_entry_sha256(
+            server_id=server_id,
+            transport=transport,
+            command=command,
+            args=args,
+            remote_url=remote_url,
+            cwd=cwd,
+            env_file=env_file,
+            auto_approve=auto_approve,
+            env_keys=env_keys,
+            env_sha256=env_sha,
+            header_keys=header_keys,
+            headers_sha256=headers_sha,
+            tools_sha256=tools_sha,
+        )
 
         entries[server_id] = MCPLockEntry(
             server_id=server_id,
@@ -202,7 +601,13 @@ def build_mcp_lock(raw_config: dict[str, Any]) -> MCPLockDocument:
             command=command,
             args=args,
             remote_url=remote_url,
+            cwd=cwd,
+            env_file=env_file,
+            auto_approve=auto_approve,
             env_keys=env_keys,
+            env_sha256=env_sha,
+            header_keys=header_keys,
+            headers_sha256=headers_sha,
             version_pinned=pinned,
             entry_sha256=entry_sha,
             tools_sha256=tools_sha,
@@ -211,7 +616,9 @@ def build_mcp_lock(raw_config: dict[str, Any]) -> MCPLockDocument:
 
     overall_payload = {sid: entries[sid].entry_sha256 for sid in sorted(entries.keys())}
     overall_sha = hashlib.sha256(
-        json.dumps(overall_payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        json.dumps(overall_payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode(
+            "utf-8"
+        )
     ).hexdigest()
 
     return MCPLockDocument(overall_sha256=overall_sha, servers=entries)
@@ -225,11 +632,47 @@ def verify_mcp_lock(
 ) -> MCPLockVerificationReport:
     """
     Compare a live `mcp.json` configuration against a committed `MCPLockDocument` and flag
-    added/removed/mutated servers plus critical security violations.
+    added/removed/mutated servers, tampered lockfiles, and critical security violations.
     """
     live_lock = build_mcp_lock(raw_config)
     expected_ids = set(expected_lock.servers.keys())
     live_ids = set(live_lock.servers.keys())
+
+    blocking: list[str] = []
+    non_blocking: list[str] = []
+
+    # Self-consistency check on expected_lock to catch forged hashes paired with benign metadata
+    for sid, exp_entry in sorted(expected_lock.servers.items()):
+        recomputed_entry_sha = _compute_entry_sha256(
+            server_id=exp_entry.server_id,
+            transport=exp_entry.transport,
+            command=exp_entry.command,
+            args=exp_entry.args,
+            remote_url=exp_entry.remote_url,
+            cwd=exp_entry.cwd,
+            env_file=exp_entry.env_file,
+            auto_approve=exp_entry.auto_approve,
+            env_keys=exp_entry.env_keys,
+            env_sha256=exp_entry.env_sha256,
+            header_keys=exp_entry.header_keys,
+            headers_sha256=exp_entry.headers_sha256,
+            tools_sha256=exp_entry.tools_sha256,
+        )
+        if exp_entry.server_id != sid or not hmac.compare_digest(
+            recomputed_entry_sha, exp_entry.entry_sha256
+        ):
+            blocking.append(f"lockfile_integrity_tampered:{sid}")
+
+    expected_overall_recomputed = hashlib.sha256(
+        json.dumps(
+            {sid: expected_lock.servers[sid].entry_sha256 for sid in sorted(expected_ids)},
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    if not hmac.compare_digest(expected_overall_recomputed, expected_lock.overall_sha256):
+        blocking.append("lockfile_overall_digest_tampered")
 
     added = tuple(sorted(live_ids - expected_ids))
     removed = tuple(sorted(expected_ids - live_ids))
@@ -237,12 +680,11 @@ def verify_mcp_lock(
         sorted(
             sid
             for sid in (live_ids & expected_ids)
-            if live_lock.servers[sid].entry_sha256 != expected_lock.servers[sid].entry_sha256
+            if not hmac.compare_digest(
+                live_lock.servers[sid].entry_sha256, expected_lock.servers[sid].entry_sha256
+            )
         )
     )
-
-    blocking: list[str] = []
-    non_blocking: list[str] = []
 
     if added:
         blocking.append(f"unpinned_servers_added:{','.join(added)}")
@@ -254,7 +696,7 @@ def verify_mcp_lock(
     for sid, entry in sorted(live_lock.servers.items()):
         for warn in entry.security_warnings:
             qualified = f"{sid}:{warn}"
-            if warn in ("floating_or_unpinned_version", "auto_install_unpinned_package_exec"):
+            if warn == "floating_or_unpinned_version":
                 if allow_floating:
                     non_blocking.append(qualified)
                 else:
@@ -264,8 +706,15 @@ def verify_mcp_lock(
             else:
                 blocking.append(qualified)
 
+    if (
+        not hmac.compare_digest(live_lock.overall_sha256, expected_lock.overall_sha256)
+        and not blocking
+    ):
+        blocking.append("overall_lock_digest_mismatch")
+
     verified = (
-        live_lock.overall_sha256 == expected_lock.overall_sha256 and len(blocking) == 0
+        hmac.compare_digest(live_lock.overall_sha256, expected_lock.overall_sha256)
+        and len(blocking) == 0
     )
     return MCPLockVerificationReport(
         verified=verified,

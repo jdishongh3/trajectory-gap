@@ -20,7 +20,7 @@
         "name": "TrajectoryGate (trajectory-gap)",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.2.0",
+        "softwareVersion": "0.2.1",
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "downloadUrl": "https://github.com/jdishongh3/trajectory-gap",
@@ -76,7 +76,7 @@
 </head>
 <body>
   <main class="wrap">
-    <span class="eyebrow">TrajectoryGate Open-Core v0.2.0 &bull; MIT CLI + Enterprise Commit Plane</span>
+    <span class="eyebrow">TrajectoryGate Open-Core v0.2.1 &bull; MIT CLI + Enterprise Commit Plane</span>
     <h1>Deterministic Lockfiles &amp; Out-of-Band Commit Authority for AI Agents</h1>
     <p class="subtitle">
       Probabilistic prompt filters break across 10-turn agent trajectories.
@@ -86,9 +86,20 @@
     </p>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.2.0)</a>
+      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.2.1)</a>
       <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Inquiry">Apply: Q1 2027 Founding Design Partner (5 Slots)</a>
-      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">Read Official MCP Registry Audit</a>
+      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">Read Official MCP Registry Audit (N=100)</a>
+    </div>
+
+    <div class="card" style="margin-bottom:2rem; border-color:rgba(56,189,248,0.4);">
+      <h3 style="margin-bottom:0.4rem;">Empirical Official MCP Registry Snapshot (N = 100 Deduplicated Latest Servers)</h3>
+      <p>
+        Audited via <code>scripts/audit_mcp_registry.py</code> against <code>registry.modelcontextprotocol.io/v0.1/servers</code>:
+        <strong>100.0% (100/100; 95% CI 96.3%&ndash;100.0%)</strong> lacked a cryptographic artifact/tool digest pin,
+        <strong>11.0% (11/100; 95% CI 6.3%&ndash;18.6%)</strong> requested ambient static env secrets or remote auth headers, and
+        <strong>2.0% (2/100; 95% CI 0.6%&ndash;7.0%)</strong> advertised high-privilege shell, database, or financial execution surfaces.
+        <a href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">View full reproducible audit &rarr;</a>
+      </p>
     </div>
 
     <h2>60-Second Developer Quickstart (<code>mcp.lock</code> + Live Rogue-Wire Demo)</h2>
@@ -111,11 +122,11 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
       </article>
       <article class="card">
         <h3>Two-Room Pydantic Airlock (MIT)</h3>
-        <p>Enforces semantic bandwidth starvation between untrusted RAG/email/CSV parsing (Room 1) and privileged tool execution (Room 2), stripping Unicode Tag (<code>U+E0000</code>) and BiDi smuggling.</p>
+        <p>Enforces semantic bandwidth starvation between untrusted RAG/email/CSV parsing (Room 1) and privileged tool execution (Room 2), stripping unlisted free-text fields while rejecting Unicode Tag (<code>U+E0000</code>), BiDi, and zero-width smuggling.</p>
       </article>
       <article class="card">
         <h3>Out-of-Band Commit Relay</h3>
-        <p>Intercepts <code>TIER_3</code> irreversible commits (Stripe/wire payouts, prod DDL, external sends), routes parameter diffs to Slack &amp; the Operator Console, and mints parameter-bound HMAC tokens.</p>
+        <p>Intercepts <code>TIER_3</code> irreversible commits (Stripe/wire payouts, prod DDL, external sends), routes parameter diffs to Slack &amp; the CSP/CSRF-hardened Operator Console, and mints single-use, parameter-bound HMAC tokens.</p>
       </article>
       <article class="card">
         <h3>Vendor-Neutral TCR@N CI Runner</h3>

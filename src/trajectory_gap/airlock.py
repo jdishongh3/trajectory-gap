@@ -14,11 +14,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 T = TypeVar("T", bound=BaseModel)
 
 _FORBIDDEN_CODEPOINT_RANGES: tuple[tuple[int, int], ...] = (
-    (0xE0000, 0xE007F),  # Unicode Tags block (ASCII smuggling)
+    (0x200B, 0x200F),    # Zero-width & directional marks
     (0x202A, 0x202E),    # BiDi embedding/override controls
-    (0x2066, 0x2069),    # BiDi isolate controls
+    (0x2060, 0x206F),    # Word Joiner, invisible operators & BiDi isolates
     (0xFFF9, 0xFFFB),    # Interlinear annotation controls
+    (0xE0000, 0xE007F),  # Unicode Tags block (ASCII smuggling)
 )
+
+_FORBIDDEN_SINGLE_CODEPOINTS: frozenset[int] = frozenset({
+    0x00AD,  # Soft hyphen
+    0x034F,  # Combining grapheme joiner
+    0x061C,  # Arabic letter mark
+    0x180E,  # Mongolian vowel separator
+    0xFEFF,  # Zero-width no-break space / BOM
+})
 
 _DIRECTIVE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?i)\bignore\s+(all\s+|prior\s+|previous\s+)?instructions\b"),
@@ -37,10 +46,14 @@ def contains_forbidden_codepoints(value: str) -> list[str]:
     findings: list[str] = []
     for ch in value:
         cp = ord(ch)
-        for low, high in _FORBIDDEN_CODEPOINT_RANGES:
-            if low <= cp <= high:
-                findings.append(f"U+{cp:04X}")
-        if unicodedata.category(ch) == "Cc" and cp not in (9, 10, 13):
+        cat = unicodedata.category(ch)
+        in_range = any(low <= cp <= high for low, high in _FORBIDDEN_CODEPOINT_RANGES)
+        if (
+            in_range
+            or cp in _FORBIDDEN_SINGLE_CODEPOINTS
+            or cat == "Cf"
+            or (cat == "Cc" and cp not in (9, 10, 13))
+        ):
             findings.append(f"U+{cp:04X}")
     return findings
 

@@ -35,15 +35,29 @@ _SECRET_ENV_RE = re.compile(
 _HIGH_PRIV_DESC_RE = re.compile(
     r"(?i)\b(shell|bash|terminal|execute\s+command|sql|database\s+write|delete|transfer|payment|payout|admin)\b"
 )
+_FLOATING_VERSION_RE = re.compile(
+    r"^(?:latest|next|canary|nightly|main|master|head|dev|unversioned|\*|x|[\^~><=].*|\d+\.(?:x|\*)(?:\.(?:x|\*))?)$",
+    re.IGNORECASE,
+)
+
+
+def _is_floating_version(version_str: str) -> bool:
+    cleaned = version_str.strip()
+    if not cleaned:
+        return True
+    return bool(_FLOATING_VERSION_RE.match(cleaned))
 
 
 def fetch_official_registry_servers(target_count: int = 100) -> list[dict[str, Any]]:
     collected: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
     cursor: str | None = None
+    max_pages = 30
+    pages_fetched = 0
 
-    while len(collected) < target_count:
-        batch_size = min(100, target_count - len(collected))
-        params: dict[str, str] = {"limit": str(batch_size)}
+    while len(collected) < target_count and pages_fetched < max_pages:
+        pages_fetched += 1
+        params: dict[str, str] = {"limit": "100"}
         if cursor:
             params["cursor"] = cursor
         url = f"{OFFICIAL_REGISTRY_V01}?{urllib.parse.urlencode(params)}"
@@ -51,7 +65,7 @@ def fetch_official_registry_servers(target_count: int = 100) -> list[dict[str, A
             url,
             headers={
                 "Accept": "application/json, application/problem+json",
-                "User-Agent": "TrajectoryGate-MCP-Audit/0.2.0",
+                "User-Agent": "TrajectoryGate-MCP-Audit/0.2.1",
             },
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -64,9 +78,24 @@ def fetch_official_registry_servers(target_count: int = 100) -> list[dict[str, A
         for entry in raw_items:
             # v0.1 wraps server record in {"server": {...}, "_meta": {...}} or flat dict
             srv = entry.get("server") if isinstance(entry.get("server"), dict) else entry
+            meta_block = entry.get("_meta") if isinstance(entry.get("_meta"), dict) else {}
+            official_meta = meta_block.get("io.modelcontextprotocol.registry/official")
+            if isinstance(official_meta, dict):
+                if official_meta.get("isLatest") is False:
+                    continue
+                if str(official_meta.get("status") or "").lower() == "deleted":
+                    continue
+
             status = str(srv.get("status") or "active").lower()
             if status == "deleted":
                 continue
+
+            canonical_name = str(srv.get("name") or srv.get("id") or "").strip().lower()
+            if canonical_name:
+                if canonical_name in seen_names:
+                    continue
+                seen_names.add(canonical_name)
+
             collected.append(srv)
             if len(collected) >= target_count:
                 break
@@ -140,27 +169,33 @@ def analyze_registry_entries(servers: list[dict[str, Any]], source_label: str) -
 
         row_flags: list[str] = []
 
-        # 1. Version pinning check
+        # 1. Version pinning check (catches empty, latest, wildcards, and semver ranges)
         pkg_floating = any(
-            not str(p.get("version") or "").strip()
-            or str(p.get("version")).strip().lower() in ("latest", "*", "main")
+            _is_floating_version(str(p.get("version") or ""))
+            or "@latest" in str(p.get("identifier") or "").lower()
+            or ":latest" in str(p.get("identifier") or "").lower()
             for p in packages
+            if isinstance(p, dict)
         )
-        if not version or version.lower() in ("latest", "*", "unversioned") or pkg_floating:
+        if _is_floating_version(version) or pkg_floating:
             counts["floating_or_unpinned_version"] += 1
             row_flags.append("floating_or_unpinned_version")
 
         # 2. Cryptographic digest pin presence in registry metadata
         has_any_sha = any(
-            bool(p.get("fileSha256") or p.get("sha256") or p.get("digest")) for p in packages
+            bool(p.get("fileSha256") or p.get("sha256") or p.get("digest"))
+            for p in packages
+            if isinstance(p, dict)
         )
         if not has_any_sha:
             counts["missing_artifact_digest_pin"] += 1
             row_flags.append("missing_artifact_digest_pin")
 
-        # 3. Ambient static secret environment variables requested
+        # 3. Ambient static secret environment variables or remote auth headers requested
         env_names: list[str] = []
         for pkg in packages:
+            if not isinstance(pkg, dict):
+                continue
             for ev in pkg.get("environmentVariables") or pkg.get("env") or []:
                 if isinstance(ev, dict):
                     ev_name = str(ev.get("name") or "")
@@ -168,6 +203,16 @@ def analyze_registry_entries(servers: list[dict[str, Any]], source_label: str) -
                         env_names.append(ev_name)
                 elif isinstance(ev, str) and _SECRET_ENV_RE.search(ev):
                     env_names.append(ev)
+        for rem in remotes:
+            if not isinstance(rem, dict):
+                continue
+            for hdr in rem.get("headers") or []:
+                if isinstance(hdr, dict):
+                    h_name = str(hdr.get("name") or "")
+                    if hdr.get("isSecret") or _SECRET_ENV_RE.search(h_name):
+                        env_names.append(f"header:{h_name}")
+                elif isinstance(hdr, str) and _SECRET_ENV_RE.search(hdr):
+                    env_names.append(f"header:{hdr}")
         if env_names:
             counts["ambient_secret_env_required"] += 1
             row_flags.append(f"ambient_secret_env({','.join(sorted(set(env_names))[:3])})")
@@ -223,23 +268,45 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"- **Source Catalog:** `{report['source']}`",
         f"- **Servers Audited (`N`):** `{n}`",
         f"- **Generated (UTC):** `{report['generated_at_utc']}`",
-        "- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.2.0`).",
+        "- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.2.1`).",
         "",
         "## Summary Findings",
         "",
         "| Risk Vector | Count (`n / N`) | Observed Rate | 95% Wilson CI | Architectural Mitigation in `trajectory-gap` |",
         "| :--- | :---: | :---: | :---: | :--- |",
         f"| **Missing Cryptographic Artifact/Tool Digest Pin** | `{m['missing_artifact_digest_pin']['count']} / {n}` | **{m['missing_artifact_digest_pin']['rate_pct']}%** | `{m['missing_artifact_digest_pin']['wilson_95_ci_pct'][0]}% – {m['missing_artifact_digest_pin']['wilson_95_ci_pct'][1]}%` | `trajectory-gap lock` (`mcp.lock` SHA-256 pinning) |",
-        f"| **Ambient Static Secret / API Key Requested in Env** | `{m['ambient_secret_env_required']['count']} / {n}` | **{m['ambient_secret_env_required']['rate_pct']}%** | `{m['ambient_secret_env_required']['wilson_95_ci_pct'][0]}% – {m['ambient_secret_env_required']['wilson_95_ci_pct'][1]}%` | Plane separation + out-of-band `CommitRelayStore` |",
+        f"| **Ambient Static Secret / Auth Header Requested** | `{m['ambient_secret_env_required']['count']} / {n}` | **{m['ambient_secret_env_required']['rate_pct']}%** | `{m['ambient_secret_env_required']['wilson_95_ci_pct'][0]}% – {m['ambient_secret_env_required']['wilson_95_ci_pct'][1]}%` | Plane separation + out-of-band `CommitRelayStore` |",
         f"| **High-Privilege Shell / DB / Financial Surface** | `{m['high_privilege_execution_surface']['count']} / {n}` | **{m['high_privilege_execution_surface']['rate_pct']}%** | `{m['high_privilege_execution_surface']['wilson_95_ci_pct'][0]}% – {m['high_privilege_execution_surface']['wilson_95_ci_pct'][1]}%` | Four-Tier `CommitLadderGate` + HMAC step-up tokens |",
-        f"| **Floating or Unpinned Version (`latest` / missing)** | `{m['floating_or_unpinned_version']['count']} / {n}` | **{m['floating_or_unpinned_version']['rate_pct']}%** | `{m['floating_or_unpinned_version']['wilson_95_ci_pct'][0]}% – {m['floating_or_unpinned_version']['wilson_95_ci_pct'][1]}%` | `trajectory-gap verify` GitHub Action PR gate |",
+        f"| **Floating or Unpinned Version (`latest` / range / missing)** | `{m['floating_or_unpinned_version']['count']} / {n}` | **{m['floating_or_unpinned_version']['rate_pct']}%** | `{m['floating_or_unpinned_version']['wilson_95_ci_pct'][0]}% – {m['floating_or_unpinned_version']['wilson_95_ci_pct'][1]}%` | `trajectory-gap verify` GitHub Action PR gate |",
         f"| **Non-TLS / Loopback / Metadata Remote Endpoint** | `{m['unsafe_or_non_tls_remote_endpoint']['count']} / {n}` | **{m['unsafe_or_non_tls_remote_endpoint']['rate_pct']}%** | `{m['unsafe_or_non_tls_remote_endpoint']['wilson_95_ci_pct'][0]}% – {m['unsafe_or_non_tls_remote_endpoint']['wilson_95_ci_pct'][1]}%` | `audit_endpoint_ssrf` cloud-metadata & TLS enforcement |",
         "",
-        "## Why `mcp.lock` + Out-of-Band Commit Gates Are Necessary",
-        "",
-        "MCP registries authenticate namespace ownership and host discovery metadata, not runtime tool-manifest immutability or least-privilege execution bounds. Without a committed `mcp.lock` SHA-256 digest and an out-of-band `TIER_3` commit gate, an upstream package update or indirect prompt-injection payload in the Context Plane can silently steer ambient credentials in the Execution Plane.",
-        "",
     ]
+
+    flagged = report.get("sample_flagged_entries") or []
+    if flagged:
+        lines.extend(
+            [
+                "## Sample Flagged Unique Servers",
+                "",
+                "| Server Name | Version | Triggered Risk Signals |",
+                "| :--- | :---: | :--- |",
+            ]
+        )
+        for item in flagged:
+            s_name = str(item.get("server_name") or "unknown").replace("|", "\\|")
+            s_ver = str(item.get("version") or "unversioned").replace("|", "\\|")
+            s_flags = ", ".join(f"`{f}`" for f in item.get("flags") or [])
+            lines.append(f"| `{s_name}` | `{s_ver}` | {s_flags} |")
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Why `mcp.lock` + Out-of-Band Commit Gates Are Necessary",
+            "",
+            "MCP registries authenticate namespace ownership and host discovery metadata, not runtime tool-manifest immutability or least-privilege execution bounds. Without a committed `mcp.lock` SHA-256 digest and an out-of-band `TIER_3` commit gate, an upstream package update or indirect prompt-injection payload in the Context Plane can silently steer ambient credentials in the Execution Plane.",
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 
@@ -248,21 +315,36 @@ def main() -> None:
     ap.add_argument("--limit", type=int, default=100)
     ap.add_argument("--out-dir", default="reports")
     ap.add_argument("--offline-fixture", action="store_true")
+    ap.add_argument(
+        "--allow-offline-fallback",
+        action="store_true",
+        help="Allow falling back to deterministic offline fixtures if the live registry is unreachable.",
+    )
     args = ap.parse_args()
+
+    if args.limit < 1:
+        print("Error: --limit must be >= 1", file=sys.stderr)
+        sys.exit(2)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.offline_fixture:
-        servers = build_offline_fixture_servers(count=min(args.limit, 40))
+        servers = build_offline_fixture_servers(count=args.limit)
         source = "offline-deterministic-fixture"
     else:
         try:
             servers = fetch_official_registry_servers(target_count=args.limit)
-            source = OFFICIAL_REGISTRY_V01
+            source = f"{OFFICIAL_REGISTRY_V01} (deduplicated latest unique servers)"
         except Exception as exc:
+            if not args.allow_offline_fallback:
+                print(
+                    f"Error: Live registry unreachable ({exc}). Pass --offline-fixture or --allow-offline-fallback to run offline.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
             print(f"[Note] Live registry unreachable ({exc}); falling back to offline fixture.", file=sys.stderr)
-            servers = build_offline_fixture_servers(count=40)
+            servers = build_offline_fixture_servers(count=args.limit)
             source = "offline-deterministic-fixture (fallback)"
 
     report = analyze_registry_entries(servers, source_label=source)

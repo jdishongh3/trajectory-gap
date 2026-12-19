@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.2.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.2.1): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -95,4 +95,4 @@ __all__ = [
     "wilson_confidence_interval",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

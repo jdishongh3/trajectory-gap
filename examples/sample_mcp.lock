@@ -1,17 +1,23 @@
 {
-  "generator": "trajectory-gap/0.2.0",
+  "generator": "trajectory-gap/0.2.1",
   "lockfile_version": "1.0",
-  "overall_sha256": "0b5345d5c16945eb110d57b7acad1110aa3979a25614d307fa07487e350d379a",
+  "overall_sha256": "64aadc991d644bae4d936ec6890c63598dc14fe5b47772ec254bfcf56383ebe2",
   "servers": {
     "github-enterprise": {
       "args": [
         "@modelcontextprotocol/server-github@1.4.2"
       ],
+      "auto_approve": [],
       "command": "npx",
-      "entry_sha256": "5caeb20890860939ccd9089174eb94ff0af0bc7f0de7bc54b12c28cce3595fea",
+      "cwd": null,
+      "entry_sha256": "813a45efa261e4ef0242571a492442d85a50c0767001620ff237c6aa5594c5e3",
+      "env_file": null,
       "env_keys": [
         "GITHUB_PERSONAL_ACCESS_TOKEN"
       ],
+      "env_sha256": "60f4da85d29d7e1a91253e5412324ddf99807fa43376b65b38fcac2fea406205",
+      "header_keys": [],
+      "headers_sha256": null,
       "remote_url": null,
       "security_warnings": [
         "ambient_credential_env_requested:GITHUB_PERSONAL_ACCESS_TOKEN"
@@ -23,9 +29,15 @@
     },
     "internal-billing-readonly": {
       "args": [],
+      "auto_approve": [],
       "command": null,
-      "entry_sha256": "89d8c8428ffeb679ddcd53577bbb1f82120934d6ea6e72756fbda1661b718869",
+      "cwd": null,
+      "entry_sha256": "fdce604de3adedc5e110f0f1a1058b53121b62a969250c4f5a6892cffe4bc64e",
+      "env_file": null,
       "env_keys": [],
+      "env_sha256": null,
+      "header_keys": [],
+      "headers_sha256": null,
       "remote_url": "https://mcp.enterprise.example/v1.2/invoices",
       "security_warnings": [],
       "server_id": "internal-billing-readonly",

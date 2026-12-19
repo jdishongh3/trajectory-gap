@@ -1,6 +1,6 @@
 {
-  "generated_at_utc": "2026-12-19T17:08:00Z",
-  "source": "https://registry.modelcontextprotocol.io/v0.1/servers",
+  "generated_at_utc": "2026-12-19T17:34:09Z",
+  "source": "https://registry.modelcontextprotocol.io/v0.1/servers (deduplicated latest unique servers)",
   "servers_audited": 100,
   "metrics": {
     "missing_artifact_digest_pin": {
@@ -13,12 +13,12 @@
       ]
     },
     "ambient_secret_env_required": {
-      "count": 0,
+      "count": 11,
       "total": 100,
-      "rate_pct": 0.0,
+      "rate_pct": 11.0,
       "wilson_95_ci_pct": [
-        0.0,
-        3.7
+        6.3,
+        18.6
       ]
     },
     "floating_or_unpinned_version": {
@@ -59,42 +59,7 @@
     },
     {
       "server_name": "ac.compare/air-conditioners",
-      "version": "1.0.0",
-      "flags": [
-        "missing_artifact_digest_pin"
-      ]
-    },
-    {
-      "server_name": "ac.compare/air-conditioners",
-      "version": "1.1.0",
-      "flags": [
-        "missing_artifact_digest_pin"
-      ]
-    },
-    {
-      "server_name": "ac.compare/air-conditioners",
       "version": "1.2.0",
-      "flags": [
-        "missing_artifact_digest_pin"
-      ]
-    },
-    {
-      "server_name": "ac.inference.sh/mcp",
-      "version": "1.0.0",
-      "flags": [
-        "missing_artifact_digest_pin"
-      ]
-    },
-    {
-      "server_name": "ac.inference.sh/mcp",
-      "version": "1.0.1",
-      "flags": [
-        "missing_artifact_digest_pin"
-      ]
-    },
-    {
-      "server_name": "ac.inference.sh/mcp",
-      "version": "2.0.0",
       "flags": [
         "missing_artifact_digest_pin"
       ]
@@ -122,14 +87,50 @@
     },
     {
       "server_name": "ac.tandem/docs-mcp",
-      "version": "0.3.0",
+      "version": "0.3.2",
       "flags": [
         "missing_artifact_digest_pin"
       ]
     },
     {
-      "server_name": "ac.tandem/docs-mcp",
-      "version": "0.3.1",
+      "server_name": "academy.apexai/apex-ai-academy",
+      "version": "1.0.2",
+      "flags": [
+        "missing_artifact_digest_pin",
+        "ambient_secret_env(header:Authorization)"
+      ]
+    },
+    {
+      "server_name": "academy.ase/periodic-system",
+      "version": "2026.4.1",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "academy.careercopilot/career-co-pilot",
+      "version": "2.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "academy.jasonlau/classes",
+      "version": "1.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "academy.mycontent/google-ads",
+      "version": "0.1.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "academy.serviceengineer/se-ai",
+      "version": "1.0.1",
       "flags": [
         "missing_artifact_digest_pin"
       ]
