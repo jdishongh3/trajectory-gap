@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.2.1): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.3.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -42,6 +42,20 @@ from trajectory_gap.mcp_pinning import (
     audit_tool_descriptor,
     compute_manifest_digest,
 )
+from trajectory_gap.mcp_proxy import (
+    LiveIntrospectionResult,
+    MCPStdioSecurityProxy,
+    ProxySecurityEvent,
+    introspect_stdio_mcp_server,
+)
+from trajectory_gap.memory_vault import (
+    ForensicIncidentBundle,
+    MemoryEntry,
+    MemoryRollbackVault,
+    MemorySnapshot,
+    MemoryWriteBlockedError,
+    TaintBlastRadiusReport,
+)
 from trajectory_gap.scorecard import (
     ControlAssessment,
     IncidentArtifactChecklist,
@@ -68,18 +82,27 @@ __all__ = [
     "CommitTier",
     "ContextProvenance",
     "ControlAssessment",
+    "ForensicIncidentBundle",
     "IncidentArtifactChecklist",
+    "LiveIntrospectionResult",
     "MCPLockDocument",
     "MCPLockEntry",
     "MCPLockVerificationReport",
+    "MCPStdioSecurityProxy",
     "MCPToolDescriptor",
     "ManifestRegistry",
+    "MemoryEntry",
+    "MemoryRollbackVault",
+    "MemorySnapshot",
+    "MemoryWriteBlockedError",
     "PendingCommitRecord",
     "PinVerificationResult",
     "ProposedAction",
+    "ProxySecurityEvent",
     "RiskScorecardReport",
     "SanitizedPermitSignal",
     "TCRReport",
+    "TaintBlastRadiusReport",
     "TrajectoryStep",
     "TrajectoryTrial",
     "TwoRoomAirlock",
@@ -90,9 +113,10 @@ __all__ = [
     "compute_parameter_digest",
     "evaluate_25_point_scorecard",
     "evaluate_tcr_at_n",
+    "introspect_stdio_mcp_server",
     "sanitize_untrusted_scalar",
     "verify_mcp_lock",
     "wilson_confidence_interval",
 ]
 
-__version__ = "0.2.1"
+__version__ = "0.3.0"

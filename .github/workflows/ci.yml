@@ -27,9 +27,11 @@ jobs:
           pip install -e .
       - name: Run full unit test suite
         run: python -m unittest discover -s tests -v
-      - name: Run CLI architecture demo & mcp.lock self-verification
+      - name: Run CLI architecture demo, live MCP inspect, vault rollback & mcp.lock self-verification
         run: |
           python -m trajectory_gap.cli demo
+          python -m trajectory_gap.cli inspect --server-id finance-mcp -- python -B examples/mock_mcp_server.py
+          python -m trajectory_gap.cli vault-demo
           python -m trajectory_gap.cli verify --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock
       - name: Run Rogue Wire Commit Relay automated simulation
         run: python examples/live_rogue_wire_demo.py --auto-demo

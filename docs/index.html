@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate (trajectory-gap) | Deterministic MCP Lockfiles, Pydantic Airlocks &amp; Out-of-Band Agentic Commit Authority</title>
-  <meta name="description" content="Open-core developer CLI and enterprise runtime control plane for AI agents: mcp.lock SHA-256 manifest pinning, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and provider-neutral TCR@N multi-turn CI evaluation. Created by Jacob William Dishongh (ISBN 979-8-1541-3749-9)." />
+  <title>TrajectoryGate (trajectory-gap v0.3.0) | Deterministic MCP Lockfiles, Live MCP Proxy, Commit Authority &amp; Memory Vault</title>
+  <meta name="description" content="Open-core developer CLI and enterprise runtime control plane for AI agents: mcp.lock SHA-256 manifest pinning, live JSON-RPC MCP rug-pull proxy, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and hash-chained Memory Plane Rollback Vault. Created by Jacob William Dishongh (ISBN 979-8-1541-3749-9)." />
   <meta name="author" content="Jacob William Dishongh" />
   <link rel="canonical" href="https://jdishongh3.github.io/trajectory-gap/" />
   <meta property="og:title" content="TrajectoryGate — Duo Security + Lockfiles for Enterprise AI Agents" />
@@ -20,7 +20,7 @@
         "name": "TrajectoryGate (trajectory-gap)",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.2.1",
+        "softwareVersion": "0.3.0",
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "downloadUrl": "https://github.com/jdishongh3/trajectory-gap",
@@ -76,19 +76,21 @@
 </head>
 <body>
   <main class="wrap">
-    <span class="eyebrow">TrajectoryGate Open-Core v0.2.1 &bull; MIT CLI + Enterprise Commit Plane</span>
-    <h1>Deterministic Lockfiles &amp; Out-of-Band Commit Authority for AI Agents</h1>
+    <span class="eyebrow">TrajectoryGate Open-Core v0.3.0 &bull; MIT CLI + Live MCP Proxy + Enterprise Commit Plane</span>
+    <h1>Deterministic Lockfiles, Live MCP Proxy &amp; Out-of-Band Commit Authority for AI Agents</h1>
     <p class="subtitle">
       Probabilistic prompt filters break across 10-turn agent trajectories.
-      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap</code> Python/Pydantic engine)
-      pins MCP tool manifests via SHA-256 <code>mcp.lock</code> files in CI, strips indirect prompt-injection channels
-      via Two-Room Pydantic Airlocks, and holds irreversible Tier-3 agent actions for parameter-bound human approval.
+      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v0.3.0</code> Python/Pydantic engine)
+      pins MCP tool manifests via SHA-256 <code>mcp.lock</code> files in CI and live JSON-RPC 2.0 proxy sessions,
+      strips indirect prompt-injection channels via Two-Room Pydantic Airlocks, holds irreversible Tier-3 actions for
+      single-use parameter-bound human approval, and protects persistent agent memory with hash-chained forensic rollback.
     </p>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.2.1)</a>
+      <a class="btn btn-primary" href="https://github.com/jdishongh3/trajectory-gap">GitHub: jdishongh3/trajectory-gap (v0.3.0)</a>
+      <a class="btn" href="./deck.html">Interactive 10-Slide Deck &rarr;</a>
       <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Inquiry">Apply: Q1 2027 Founding Design Partner (5 Slots)</a>
-      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">Read Official MCP Registry Audit (N=100)</a>
+      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">Official MCP Registry Audit (N=100)</a>
     </div>
 
     <div class="card" style="margin-bottom:2rem; border-color:rgba(56,189,248,0.4);">
@@ -111,7 +113,11 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
 ./.venv/bin/trajectory-gap lock --config examples/sample_mcp.json --output mcp.lock
 ./.venv/bin/trajectory-gap verify --config examples/sample_mcp.json --lockfile mcp.lock
 
-# 2. Launch the Out-of-Band Tier-3 Commit Authority Console (blocks tainted $48,500 wire &amp; TOCTOU swaps)
+# 2. Live JSON-RPC 2.0 MCP tools/list introspection &amp; Memory Plane forensic rollback demo
+./.venv/bin/trajectory-gap inspect --server-id finance-mcp -- ./.venv/bin/python examples/mock_mcp_server.py
+./.venv/bin/trajectory-gap vault-demo
+
+# 3. Launch the Out-of-Band Tier-3 Commit Authority Console (blocks tainted $48,500 wire &amp; TOCTOU swaps)
 ./.venv/bin/python examples/live_rogue_wire_demo.py --interactive</code></pre>
 
     <h2>Open-Source Developer Wedge vs. Enterprise Control Plane</h2>
@@ -129,12 +135,12 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
         <p>Intercepts <code>TIER_3</code> irreversible commits (Stripe/wire payouts, prod DDL, external sends), routes parameter diffs to Slack &amp; the CSP/CSRF-hardened Operator Console, and mints single-use, parameter-bound HMAC tokens.</p>
       </article>
       <article class="card">
-        <h3>Vendor-Neutral TCR@N CI Runner</h3>
-        <p>Statistical multi-turn Trajectory Compromise Rate (<code>TCR@N</code>) evaluation across OpenAI, Anthropic, Gemini, and local weights with 95% Wilson confidence intervals.</p>
+        <h3>Live JSON-RPC MCP Proxy (MIT)</h3>
+        <p>Sits inline between Claude Code / Cursor / Gemini CLI and stdio MCP servers. Verifies live <code>tools/list</code> SHA-256 digests to block mid-session rug pulls, trips a server kill-switch, and routes <code>TIER_3</code> calls to the Commit Relay.</p>
       </article>
       <article class="card">
-        <h3>Memory Taint &amp; 72h Forensics</h3>
-        <p>Blocks tainted Context Plane artifacts from poisoning persistent agent vector memory, paired with a 25-Point CISO Risk Scorecard and 72-Hour Volatile Artifact IR Checklist.</p>
+        <h3>Memory Rollback Vault &amp; 72h IR</h3>
+        <p>Blocks tainted Context Plane promotions into persistent agent memory, chains snapshots via SHA-256, traces transitive taint blast radius across namespaces, rolls back atomically, and exports HMAC-signed 72-hour IR bundles.</p>
       </article>
       <article class="card">
         <h3>Published Doctrine (149 pp.)</h3>
