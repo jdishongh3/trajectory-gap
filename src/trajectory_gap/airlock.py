@@ -1,12 +1,5 @@
 """
 Two-Room Pydantic Airlock & Semantic Bandwidth Starvation.
-
-Architectural Principle:
-    A privileged tool-calling agent (Room 2) must never ingest raw, free-text hostile context
-    directly into the same reasoning loop that holds write credentials. Instead, an unprivileged
-    parser (Room 1) extracts strictly typed scalars, enums, and bounded identifiers through a
-    deterministic Pydantic schema ("semantic bandwidth starvation"), stripping free-text channels
-    where indirect prompt-injection directives hide.
 """
 
 from __future__ import annotations
@@ -41,7 +34,6 @@ class AirlockRejectionError(ValueError):
 
 
 def contains_forbidden_codepoints(value: str) -> list[str]:
-    """Return hex labels of hidden smuggling or control codepoints detected in `value`."""
     findings: list[str] = []
     for ch in value:
         cp = ord(ch)
@@ -59,10 +51,6 @@ def sanitize_untrusted_scalar(
     max_length: int = 80,
     allow_urls: bool = False,
 ) -> str:
-    """
-    Normalize Unicode (NFKC), reject covert tag/BiDi characters, enforce tight length bounds,
-    and block directive-smuggling tokens inside scalar fields.
-    """
     hidden = contains_forbidden_codepoints(raw)
     if hidden:
         unique = ", ".join(sorted(set(hidden)))
@@ -96,11 +84,6 @@ class PermitCategory(str, Enum):
 
 
 class SanitizedPermitSignal(BaseModel):
-    """
-    Example Room-1 -> Room-2 contract inspired by municipal/B2B data ingestion pipelines.
-    Free-form contractor remarks are dropped or reduced to strictly enumerated categories.
-    """
-
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     permit_id: str = Field(..., pattern=r"^[A-Z]{2,4}-\d{4}-\d{4,7}$")
@@ -120,8 +103,6 @@ class SanitizedPermitSignal(BaseModel):
 
 
 class AirlockVerdict(BaseModel, Generic[T]):
-    """Structured result emitted by `TwoRoomAirlock.inspect`."""
-
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
     passed: bool
@@ -131,11 +112,6 @@ class AirlockVerdict(BaseModel, Generic[T]):
 
 
 class TwoRoomAirlock(Generic[T]):
-    """
-    Deterministic boundary enforcing Semantic Bandwidth Starvation between Room 1
-    (untrusted ingestion/parsing) and Room 2 (privileged execution).
-    """
-
     def __init__(self, schema: Type[T], *, strip_unlisted_fields: bool = True) -> None:
         self._schema = schema
         self._strip_unlisted_fields = strip_unlisted_fields

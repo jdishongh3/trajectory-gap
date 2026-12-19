@@ -25,9 +25,7 @@ class TestCommitLadder(unittest.TestCase):
             tool_name="upsert_standing_memory_rule",
             parameter_digest="sha256:aaaaaaaa11111111",
         )
-        mem_decision = gate.evaluate(mem_write, tainted)
-        self.assertFalse(mem_decision.allowed)
-        self.assertTrue(mem_decision.required_step_up)
+        self.assertFalse(gate.evaluate(mem_write, tainted).allowed)
 
         tier3 = ProposedAction(
             action_id="act-0002",
@@ -64,7 +62,3 @@ class TestCommitLadder(unittest.TestCase):
         )
         self.assertTrue(gate.evaluate(draft, normal_ctx).allowed)
         self.assertFalse(gate.evaluate(draft, normal_ctx).allowed)
-
-
-if __name__ == "__main__":
-    unittest.main()

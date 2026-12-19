@@ -1,6 +1,5 @@
 """
 Defensive Endpoint Hardening & Transport-Parity Configuration Audit Schema.
-Repository: https://github.com/jdishongh3/trajectory-gap
 """
 
 from __future__ import annotations
@@ -62,20 +61,3 @@ def audit_endpoint_forensic_summary(
         unexpected_av_grants=tuple(sorted(set(unexpected_grants))),
         notes=tuple(notes),
     )
-
-
-if __name__ == "__main__":
-    sample_alerts = [
-        {
-            "level": "INFORMATIONAL",
-            "module": "global_preferences",
-            "message": "Lockdown mode enabled",
-            "event": {"entry": "LDMGlobalEnabled", "value": True},
-            "matched_indicator": None,
-        }
-    ]
-    sample_tcc = [
-        {"service": "kTCCServiceCamera", "client": "com.google.Maps", "auth_value": "denied"},
-        {"service": "kTCCServiceMicrophone", "client": "com.amazon.Amazon", "auth_value": "denied"},
-    ]
-    print(audit_endpoint_forensic_summary(alerts=sample_alerts, tcc_entries=sample_tcc))

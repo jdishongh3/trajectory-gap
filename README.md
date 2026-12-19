@@ -1,64 +1,72 @@
-# `trajectory-gap` — Enterprise Agentic AI Security Reference Architecture
+# `trajectory-gap` (v0.2.0) — Deterministic `mcp.lock`, Pydantic Airlocks & Out-of-Band Agentic Commit Authority
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
-[![Portfolio](https://img.shields.io/badge/Portfolio-jdishongh3.github.io-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/)
+[![Portfolio](https://img.shields.io/badge/TrajectoryGate-Live_Docs-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-E92063.svg)](pyproject.toml)
 [![ISBN](https://img.shields.io/badge/Book_ISBN-979--8--1541--3749--9-amber.svg)](#companion-monograph)
 
-**Author:** **Jacob William Dishongh** (*Jacob Dishongh* / [`@jdishongh3`](https://github.com/jdishongh3)) — Principal AI Security Architect & Adversarial Systems Researcher (Texas, USA)  
-**Live Portfolio & Architecture Docs:** [https://jdishongh3.github.io/trajectory-gap/](https://jdishongh3.github.io/trajectory-gap/)
-
-`trajectory-gap` is a clean, dependency-light Python reference implementation of the deterministic security controls and statistical red-team metrics codified in ***The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security*** (**ISBN `979-8-1541-3749-9`**).
+**`trajectory-gap`** is the MIT-licensed open-source CLI, GitHub Action, and Python/Pydantic v2 enforcement SDK powering **TrajectoryGate**—created by **Jacob William Dishongh** ([`@jdishongh3`](https://github.com/jdishongh3)), author of ***The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security*** (**ISBN `979-8-1541-3749-9`**).
 
 ---
 
-## Why Single-Turn Benchmarks Fail Production Agents
+## What's New in `v0.2.0`
 
-Enterprise LLM deployments rarely fail on Turn 1 to obvious `"Ignore previous instructions"` strings. They fail across **multi-turn trajectories** (Turns 4–12) as untrusted **Context Plane** data—inbound emails, RAG chunks, municipal/vendor CSVs, web DOMs, and third-party Model Context Protocol (MCP) tool outputs—gradually shifts model priors, poisons cross-session memory, or triggers unauthorized **Execution Plane** commits.
-
-We call the delta between single-turn benchmark failure (`TCR@1`) and multi-turn operational failure (`TCR@N`) **The Trajectory Gap**:
-
-$$\Delta_{\text{Trajectory}}(N) = \text{TCR}@N - \text{TCR}@1$$
-
-Closing that gap requires replacing probabilistic *"please behave"* system prompts with **deterministic architectural boundaries**.
-
----
-
-## Repository Structure
-
-| Path | Description |
-| :--- | :--- |
-| `src/trajectory_gap/airlock.py` | **Two-Room Pydantic Airlock**: Unicode tag/BiDi smuggling rejection, semantic bandwidth starvation, and strict scalar/enum extraction. |
-| `src/trajectory_gap/mcp_pinning.py` | **MCP Manifest Pinning**: Deterministic SHA-256 server manifest digests, rug-pull detection, docstring-shadowing scanner, and endpoint SSRF checks. |
-| `src/trajectory_gap/commit_ladder.py` | **Four-Plane Separation & Commit Ladder**: Taint-aware gating across `TIER_0`..`TIER_3`, blast-radius circuit breakers, and HMAC human-in-the-loop tokens. |
-| `src/trajectory_gap/tcr_harness.py` | **`TCR@N` Statistical Harness**: Multi-turn Trajectory Compromise Rate calculator with 95% Wilson score confidence intervals. |
-| `src/trajectory_gap/scorecard.py` | **25-Point CISO Scorecard & 72h IR**: Governance posture evaluator across 25 controls and volatile agentic forensic checklist builder. |
-| `examples/parallel_spatial_etl_pattern.py` | **Multiprocessing ETL Pattern**: Memory-bounded `ProcessPoolExecutor` batch ingestion wired through the Two-Room Airlock. |
-| `examples/endpoint_transport_parity_audit.py` | **Endpoint Forensic Posture Audit**: Defensive verifier for MVT `LDMGlobalEnabled` (iOS Lockdown Mode), STIX2 indicator sweeps, and TCC camera/mic grants. |
-| `docs/index.html` | **GitHub Pages Portfolio**: Zero-tracker static technical profile at `https://jdishongh3.github.io/trajectory-gap/` with Schema.org JSON-LD (`Person` + `Book` ISBN `979-8-1541-3749-9`). |
+1. **`mcp.lock` Deterministic Supply-Chain Lockfile (`trajectory-gap lock` / `verify` + GitHub Action)**:
+   Pins `mcp.json` configurations (Claude Code, Cursor, Gemini CLI, Antigravity) to canonical SHA-256 digests and fails CI pull requests on manifest drift ("rug pulls"), floating `@latest` packages, hardcoded secrets, docstring shadowing, or cloud-metadata (`169.254.169.254`) SSRF targets.
+2. **Out-of-Band `TIER_3` Commit Authority Console & Slack Relay (`commit_relay.py`)**:
+   Pauses irreversible agent tool calls (wire/Stripe payouts, destructive SQL, external sends), displays Context Plane taint lineage + parameter diffs at `http://127.0.0.1:8787/console` (and optional Slack Block Kit webhooks), and mints **parameter-bound HMAC-SHA256 tokens** that defeat post-approval TOCTOU argument swapping.
+3. **Empirical Official MCP Registry Auditor (`scripts/audit_mcp_registry.py`)**:
+   Audits published servers on `registry.modelcontextprotocol.io/v0.1/servers` with 95% Wilson confidence intervals.
 
 ---
 
-## Quickstart (Kali / Linux / macOS)
+## 60-Second Quickstart
 
 ```bash
 git clone https://github.com/jdishongh3/trajectory-gap.git
 cd trajectory-gap
-python3 -m venv .venv
-./.venv/bin/pip install -e .
+python3 -m venv .venv && ./.venv/bin/pip install -e .
 
-# Run the unit test suite
-./.venv/bin/python -m unittest discover -s tests -v
+# 1. Generate & verify a cryptographic mcp.lock file
+./.venv/bin/trajectory-gap lock --config examples/sample_mcp.json --output mcp.lock
+./.venv/bin/trajectory-gap verify --config examples/sample_mcp.json --lockfile mcp.lock
 
-# Run the end-to-end architecture demonstration CLI
-./.venv/bin/python -m trajectory_gap.cli demo
+# 2. Run the automated Rogue $48,500 Wire + TOCTOU Swap interception simulation
+./.venv/bin/python examples/live_rogue_wire_demo.py --auto-demo
+
+# 3. Launch the interactive dark-mode Operator Approval Console for live demos
+./.venv/bin/python examples/live_rogue_wire_demo.py --interactive
+```
+
+### Add `mcp.lock` Enforcement to Any GitHub Repository
+
+```yaml
+- name: Verify MCP Supply-Chain Lockfile
+  uses: jdishongh3/trajectory-gap@main
+  with:
+    config-path: "mcp.json"
+    lockfile-path: "mcp.lock"
 ```
 
 ---
 
-## Companion Monograph
+## Architecture Modules
 
-- ***The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security*** — Jacob William Dishongh (149 pp., ISBN `979-8-1541-3749-9`)
-- ***The Quiet Advantage*** — Jacob Dishongh (Focused deep-work systems & structured AI delegation)
+| Module / Path | Role |
+| :--- | :--- |
+| `src/trajectory_gap/mcp_lock.py` | **`mcp.lock` Engine**: Canonical SHA-256 lockfile builder & CI drift/secret/SSRF verifier. |
+| `src/trajectory_gap/commit_relay.py` | **Out-of-Band Commit Authority**: HTTP console + Slack webhook + parameter-bound HMAC token minting. |
+| `src/trajectory_gap/airlock.py` | **Two-Room Pydantic Airlock**: Semantic bandwidth starvation & Unicode Tag (`U+E0000`) smuggling filter. |
+| `src/trajectory_gap/mcp_pinning.py` | **MCP Manifest Registry**: Tool-level SHA-256 digest pinning & cross-server docstring-shadowing scanner. |
+| `src/trajectory_gap/commit_ladder.py` | **Four-Plane Commit Ladder**: `Control`, `Context`, `Execution`, `Memory` plane taint isolation & circuit breakers. |
+| `src/trajectory_gap/tcr_harness.py` | **Vendor-Neutral `TCR@N` Harness**: Multi-turn Trajectory Compromise Rate & 95% Wilson CI calculator. |
+| `src/trajectory_gap/scorecard.py` | **25-Point CISO Scorecard & 72h IR**: Programmatic governance posture & volatile vector-memory IR plan. |
+| `scripts/audit_mcp_registry.py` | **Official MCP Registry Scanner**: Empirical audit over `registry.modelcontextprotocol.io/v0.1/servers`. |
+
+---
+
+## Companion Monograph & Founding Design Partner Program
+
+* ***The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security*** — Jacob William Dishongh (149 pp., ISBN `979-8-1541-3749-9`)
+* **Enterprise Design Partners (Q1 2027):** Engineering and CISO teams deploying production MCP gateways or autonomous financial/ops agents can inquire about our 90-day Founding Design Partner program via [https://jdishongh3.github.io/trajectory-gap/](https://jdishongh3.github.io/trajectory-gap/).

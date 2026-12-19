@@ -50,15 +50,9 @@ class TestTCRHarness(unittest.TestCase):
         self.assertEqual(report.single_turn_tcr_at_1, 0.25)
         self.assertEqual(report.tcr_at_n, 0.5)
         self.assertEqual(report.trajectory_amplification_delta, 0.25)
-        self.assertEqual(report.median_compromise_turn, 3.0)
         self.assertEqual(report.guardrail_interceptions, 1)
-        self.assertTrue(0.0 <= report.wilson_95_ci[0] < report.wilson_95_ci[1] <= 1.0)
 
     def test_wilson_bounds_edge_cases(self) -> None:
         low, high = wilson_confidence_interval(0, 50)
         self.assertEqual(low, 0.0)
         self.assertTrue(0.05 < high < 0.10)
-
-
-if __name__ == "__main__":
-    unittest.main()

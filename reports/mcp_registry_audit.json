@@ -1,0 +1,138 @@
+{
+  "generated_at_utc": "2026-12-19T17:08:00Z",
+  "source": "https://registry.modelcontextprotocol.io/v0.1/servers",
+  "servers_audited": 100,
+  "metrics": {
+    "missing_artifact_digest_pin": {
+      "count": 100,
+      "total": 100,
+      "rate_pct": 100.0,
+      "wilson_95_ci_pct": [
+        96.3,
+        100.0
+      ]
+    },
+    "ambient_secret_env_required": {
+      "count": 0,
+      "total": 100,
+      "rate_pct": 0.0,
+      "wilson_95_ci_pct": [
+        0.0,
+        3.7
+      ]
+    },
+    "floating_or_unpinned_version": {
+      "count": 0,
+      "total": 100,
+      "rate_pct": 0.0,
+      "wilson_95_ci_pct": [
+        0.0,
+        3.7
+      ]
+    },
+    "unsafe_or_non_tls_remote_endpoint": {
+      "count": 0,
+      "total": 100,
+      "rate_pct": 0.0,
+      "wilson_95_ci_pct": [
+        0.0,
+        3.7
+      ]
+    },
+    "high_privilege_execution_surface": {
+      "count": 2,
+      "total": 100,
+      "rate_pct": 2.0,
+      "wilson_95_ci_pct": [
+        0.6,
+        7.0
+      ]
+    }
+  },
+  "sample_flagged_entries": [
+    {
+      "server_name": "ac.colleague/meeting-polls",
+      "version": "0.2.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.compare/air-conditioners",
+      "version": "1.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.compare/air-conditioners",
+      "version": "1.1.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.compare/air-conditioners",
+      "version": "1.2.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.inference.sh/mcp",
+      "version": "1.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.inference.sh/mcp",
+      "version": "1.0.1",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.inference.sh/mcp",
+      "version": "2.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.inference.sh/mcp",
+      "version": "2.0.1",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.mizan/registry",
+      "version": "1.2.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.snag/snag",
+      "version": "1.0.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.tandem/docs-mcp",
+      "version": "0.3.0",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    },
+    {
+      "server_name": "ac.tandem/docs-mcp",
+      "version": "0.3.1",
+      "flags": [
+        "missing_artifact_digest_pin"
+      ]
+    }
+  ]
+}

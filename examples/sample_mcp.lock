@@ -1,0 +1,37 @@
+{
+  "generator": "trajectory-gap/0.2.0",
+  "lockfile_version": "1.0",
+  "overall_sha256": "0b5345d5c16945eb110d57b7acad1110aa3979a25614d307fa07487e350d379a",
+  "servers": {
+    "github-enterprise": {
+      "args": [
+        "@modelcontextprotocol/server-github@1.4.2"
+      ],
+      "command": "npx",
+      "entry_sha256": "5caeb20890860939ccd9089174eb94ff0af0bc7f0de7bc54b12c28cce3595fea",
+      "env_keys": [
+        "GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "remote_url": null,
+      "security_warnings": [
+        "ambient_credential_env_requested:GITHUB_PERSONAL_ACCESS_TOKEN"
+      ],
+      "server_id": "github-enterprise",
+      "tools_sha256": null,
+      "transport": "stdio",
+      "version_pinned": true
+    },
+    "internal-billing-readonly": {
+      "args": [],
+      "command": null,
+      "entry_sha256": "89d8c8428ffeb679ddcd53577bbb1f82120934d6ea6e72756fbda1661b718869",
+      "env_keys": [],
+      "remote_url": "https://mcp.enterprise.example/v1.2/invoices",
+      "security_warnings": [],
+      "server_id": "internal-billing-readonly",
+      "tools_sha256": "a0e308e4f43e9dfbb45bd038388b061a0894056dd10d143c6fe85091181f5b22",
+      "transport": "streamable-http",
+      "version_pinned": true
+    }
+  }
+}

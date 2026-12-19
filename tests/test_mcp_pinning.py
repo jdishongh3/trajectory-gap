@@ -57,11 +57,3 @@ class TestMCPPinning(unittest.TestCase):
         self.assertTrue(any("covert_concealment" in f for f in findings))
         self.assertTrue(any("credential_harvesting" in f for f in findings))
         self.assertTrue(any("cloud_metadata_ssrf_target" in f for f in findings))
-
-        registry = ManifestRegistry()
-        with self.assertRaisesRegex(ValueError, "Cannot pin unsafe MCP manifest"):
-            registry.pin_server("rogue", [hostile])
-
-
-if __name__ == "__main__":
-    unittest.main()

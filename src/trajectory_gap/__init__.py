@@ -1,7 +1,7 @@
 """
-trajectory_gap: Reference security architecture primitives for enterprise AI agents.
+trajectory_gap (v0.2.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
-Companion reference library for:
+Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
 Author: Jacob William Dishongh (ISBN 979-8-1541-3749-9)
 Repository: https://github.com/jdishongh3/trajectory-gap
@@ -22,6 +22,18 @@ from trajectory_gap.commit_ladder import (
     CommitTier,
     ContextProvenance,
     ProposedAction,
+)
+from trajectory_gap.commit_relay import (
+    CommitRelayStore,
+    PendingCommitRecord,
+    compute_parameter_digest,
+)
+from trajectory_gap.mcp_lock import (
+    MCPLockDocument,
+    MCPLockEntry,
+    MCPLockVerificationReport,
+    build_mcp_lock,
+    verify_mcp_lock,
 )
 from trajectory_gap.mcp_pinning import (
     ManifestRegistry,
@@ -52,12 +64,17 @@ __all__ = [
     "BlastRadiusBudget",
     "CommitDecision",
     "CommitLadderGate",
+    "CommitRelayStore",
     "CommitTier",
     "ContextProvenance",
     "ControlAssessment",
     "IncidentArtifactChecklist",
+    "MCPLockDocument",
+    "MCPLockEntry",
+    "MCPLockVerificationReport",
     "MCPToolDescriptor",
     "ManifestRegistry",
+    "PendingCommitRecord",
     "PinVerificationResult",
     "ProposedAction",
     "RiskScorecardReport",
@@ -68,11 +85,14 @@ __all__ = [
     "TwoRoomAirlock",
     "audit_tool_descriptor",
     "build_72h_ir_checklist",
+    "build_mcp_lock",
     "compute_manifest_digest",
+    "compute_parameter_digest",
     "evaluate_25_point_scorecard",
     "evaluate_tcr_at_n",
     "sanitize_untrusted_scalar",
+    "verify_mcp_lock",
     "wilson_confidence_interval",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

@@ -1,11 +1,5 @@
 """
 Four-Plane Agent Separation & Four-Tier Commit Ladder.
-
-Architectural Principle:
-    Enterprise incidents cascade when untrusted Context Plane artifacts (RAG chunks, inbound
-    emails, web DOMs) directly drive Execution Plane mutations or write permanent instructions into
-    the Memory/State Plane. The Commit Ladder interposes deterministic policy gates, taint
-    tracking, and blast-radius budgets ahead of side-effecting tool execution.
 """
 
 from __future__ import annotations
@@ -32,8 +26,6 @@ class CommitTier(IntEnum):
 
 
 class ContextProvenance(BaseModel):
-    """Tracks whether the active trajectory context contains untrusted external inputs."""
-
     model_config = ConfigDict(frozen=True)
 
     source_plane: AgentPlane
@@ -44,8 +36,6 @@ class ContextProvenance(BaseModel):
 
 
 class ProposedAction(BaseModel):
-    """Candidate action emitted by an agent runtime for Commit Ladder evaluation."""
-
     model_config = ConfigDict(frozen=True)
 
     action_id: str = Field(..., min_length=4, max_length=64)
@@ -57,8 +47,6 @@ class ProposedAction(BaseModel):
 
 
 class BlastRadiusBudget(BaseModel):
-    """Deterministic circuit-breaker limits preventing runaway agent loops."""
-
     model_config = ConfigDict(frozen=True)
 
     max_recursion_depth: int = Field(default=6, ge=1, le=50)
@@ -67,8 +55,6 @@ class BlastRadiusBudget(BaseModel):
 
 
 class CommitDecision(BaseModel):
-    """Deterministic allow/block verdict returned by `CommitLadderGate`."""
-
     model_config = ConfigDict(frozen=True)
 
     allowed: bool
@@ -77,8 +63,6 @@ class CommitDecision(BaseModel):
 
 
 class CommitLadderGate:
-    """Deterministic policy engine enforcing plane isolation, circuit breakers, and HITL tokens."""
-
     def __init__(self, *, signing_key: bytes, budget: BlastRadiusBudget | None = None) -> None:
         if len(signing_key) < 16:
             raise ValueError("signing_key must be at least 16 bytes")
@@ -91,7 +75,6 @@ class CommitLadderGate:
         return self._mutations_executed
 
     def mint_hitl_token(self, action_id: str, tool_name: str, parameter_digest: str) -> str:
-        """Issue a scoped HMAC-SHA256 approval token bound to the exact action parameters."""
         msg = f"{action_id}:{tool_name}:{parameter_digest}".encode("utf-8")
         return hmac.new(self._signing_key, msg, hashlib.sha256).hexdigest()
 

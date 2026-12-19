@@ -1,6 +1,5 @@
 """
 Memory-Bounded Multiprocessing Spatial & Permit ETL Reference Pattern.
-Repository: https://github.com/jdishongh3/trajectory-gap
 """
 
 from __future__ import annotations
@@ -39,7 +38,6 @@ def reconcile_permit_batches(
     max_workers: int = 4,
     chunk_size: int = 250,
 ) -> dict[str, Any]:
-    """Validate and aggregate untrusted municipal records across a bounded worker pool."""
     accepted_all: list[dict[str, Any]] = []
     rejected_total = 0
 

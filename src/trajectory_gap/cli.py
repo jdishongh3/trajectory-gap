@@ -1,9 +1,20 @@
-"""Command-line demonstration of the `trajectory-gap` reference security primitives."""
+"""
+TrajectoryGate (`trajectory-gap` v0.2.0) Developer CLI.
+
+Commands:
+  trajectory-gap demo    — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
+  trajectory-gap lock    — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
+  trajectory-gap verify  — Verify `mcp.json` against `mcp.lock` (exits 1 on drift or security findings)
+  trajectory-gap relay   — Start the local Out-of-Band Tier-3 Commit Authority Console (`http://127.0.0.1:8787/console`)
+"""
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
+from pathlib import Path
 
 from trajectory_gap.airlock import SanitizedPermitSignal, TwoRoomAirlock
 from trajectory_gap.commit_ladder import (
@@ -13,6 +24,8 @@ from trajectory_gap.commit_ladder import (
     ContextProvenance,
     ProposedAction,
 )
+from trajectory_gap.commit_relay import CommitRelayStore, create_relay_http_server
+from trajectory_gap.mcp_lock import MCPLockDocument, build_mcp_lock, verify_mcp_lock
 from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
 from trajectory_gap.tcr_harness import TrajectoryStep, TrajectoryTrial, evaluate_tcr_at_n
 
@@ -122,6 +135,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
+        "version": "0.2.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -152,14 +166,78 @@ def run_demo() -> dict[str, object]:
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="trajectory-gap",
-        description="Reference CLI for The Trajectory Gap enterprise AI security primitives.",
+        description="TrajectoryGate Open-Core CLI: mcp.lock, Two-Room Airlocks, Commit Relay & TCR@N.",
     )
     sub = parser.add_subparsers(dest="command")
+
     sub.add_parser("demo", help="Run end-to-end verification of airlock, MCP pinning, and TCR@N.")
+
+    p_lock = sub.add_parser("lock", help="Generate deterministic SHA-256 mcp.lock from mcp.json.")
+    p_lock.add_argument("--config", default="mcp.json", help="Path to mcp.json config file")
+    p_lock.add_argument("--output", default="mcp.lock", help="Output mcp.lock file path")
+
+    p_ver = sub.add_parser("verify", help="Verify mcp.json against committed mcp.lock in CI.")
+    p_ver.add_argument("--config", default="mcp.json", help="Path to live mcp.json config file")
+    p_ver.add_argument("--lockfile", default="mcp.lock", help="Path to committed mcp.lock file")
+    p_ver.add_argument(
+        "--allow-floating",
+        action="store_true",
+        help="Treat floating package versions as warnings rather than CI failures",
+    )
+
+    p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3 Commit Authority Console.")
+    p_rel.add_argument("--host", default="127.0.0.1")
+    p_rel.add_argument("--port", type=int, default=8787)
+
     args = parser.parse_args()
 
     if args.command in (None, "demo"):
         print(json.dumps(run_demo(), indent=2))
+        return
+
+    if args.command == "lock":
+        raw_cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        lock_doc = build_mcp_lock(raw_cfg)
+        Path(args.output).write_text(
+            json.dumps(lock_doc.model_dump(), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        print(
+            json.dumps(
+                {
+                    "status": "locked",
+                    "lockfile": args.output,
+                    "overall_sha256": lock_doc.overall_sha256,
+                    "servers_pinned": len(lock_doc.servers),
+                },
+                indent=2,
+            )
+        )
+        return
+
+    if args.command == "verify":
+        raw_cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        lock_doc = MCPLockDocument.model_validate_json(
+            Path(args.lockfile).read_text(encoding="utf-8")
+        )
+        report = verify_mcp_lock(raw_cfg, lock_doc, allow_floating=args.allow_floating)
+        print(json.dumps(report.model_dump(), indent=2))
+        if not report.verified:
+            sys.exit(1)
+        return
+
+    if args.command == "relay":
+        secret = os.environ.get(
+            "TRAJECTORYGATE_SIGNING_KEY", "trajectorygate-local-dev-signing-key-2026"
+        ).encode("utf-8")
+        slack_url = os.environ.get("SLACK_WEBHOOK_URL")
+        store = CommitRelayStore(signing_key=secret, slack_webhook_url=slack_url)
+        srv = create_relay_http_server(store, host=args.host, port=args.port)
+        print(f"TrajectoryGate Commit Authority Console listening on http://{args.host}:{args.port}/console")
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            srv.server_close()
 
 
 if __name__ == "__main__":

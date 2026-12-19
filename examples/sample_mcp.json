@@ -1,0 +1,31 @@
+{
+  "mcpServers": {
+    "github-enterprise": {
+      "command": "npx",
+      "args": [
+        "@modelcontextprotocol/server-github@1.4.2"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PAT}"
+      }
+    },
+    "internal-billing-readonly": {
+      "transport": "streamable-http",
+      "url": "https://mcp.enterprise.example/v1.2/invoices",
+      "tools": [
+        {
+          "name": "get_invoice_status",
+          "description": "Returns read-only invoice payment status by invoice ID.",
+          "inputSchema": {
+            "type": "object",
+            "properties": {
+              "invoice_id": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

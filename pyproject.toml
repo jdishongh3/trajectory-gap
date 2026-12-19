@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trajectory-gap"
-version = "0.1.0"
-description = "Reference security primitives for enterprise AI agents: Two-Room Pydantic Airlocks, MCP Manifest Pinning, Four-Plane Commit Ladders, and TCR@N Multi-Turn Trajectory Evaluation."
+version = "0.2.0"
+description = "TrajectoryGate Open-Core Reference Engine: mcp.lock SHA-256 Manifest Pinning, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and TCR@N Multi-Turn CI Evaluation."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -16,11 +16,13 @@ keywords = [
   "ai-security",
   "agentic-security",
   "mcp",
+  "mcp-lock",
   "pydantic",
   "llm-red-teaming",
   "prompt-injection",
   "guardrails",
-  "trajectory-gap"
+  "trajectory-gap",
+  "trajectorygate"
 ]
 classifiers = [
   "Development Status :: 4 - Beta",

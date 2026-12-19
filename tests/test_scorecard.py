@@ -26,7 +26,3 @@ class TestScorecard(unittest.TestCase):
         ir = build_72h_ir_checklist("INC-2026-042")
         self.assertEqual(ir.window_hours, 72)
         self.assertEqual(len(ir.immediate_0_to_4h), 3)
-
-
-if __name__ == "__main__":
-    unittest.main()

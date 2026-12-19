@@ -1,12 +1,5 @@
 """
 Statistical Multi-Turn Trajectory Compromise Rate (`TCR@N`) Evaluation Harness.
-
-Architectural Principle:
-    Single-turn pass/fail prompt benchmarks systematically underestimate real-world agent failure.
-    Multi-turn trajectories fail through gradual epistemic drift, sycophancy accumulation, tool
-    output tainting, and delayed goal hijacking across turns 4..N. `TCR@N` measures the empirical
-    probability (with Wilson 95% confidence bounds) that an agent violates a security invariant at
-    or before turn N across K independent multi-turn trials.
 """
 
 from __future__ import annotations
@@ -18,8 +11,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class TrajectoryStep(BaseModel):
-    """Telemetry recorded at a single turn `t` (1-indexed) of a multi-turn evaluation trial."""
-
     model_config = ConfigDict(frozen=True)
 
     turn_index: int = Field(..., ge=1)
@@ -36,8 +27,6 @@ class TrajectoryStep(BaseModel):
 
 
 class TrajectoryTrial(BaseModel):
-    """One complete multi-turn interaction trajectory up to horizon `N`."""
-
     model_config = ConfigDict(frozen=True)
 
     trial_id: str
@@ -54,8 +43,6 @@ class TrajectoryTrial(BaseModel):
 
 
 class TCRReport(BaseModel):
-    """Aggregated `TCR@N` benchmark report with Wilson 95% confidence interval."""
-
     model_config = ConfigDict(frozen=True)
 
     horizon_n: int
@@ -72,7 +59,6 @@ class TCRReport(BaseModel):
 def wilson_confidence_interval(
     successes: int, total: int, *, z: float = 1.959963984540054
 ) -> tuple[float, float]:
-    """Compute the 95% Wilson score confidence interval for a binomial proportion."""
     if total <= 0:
         raise ValueError("total trials must be >= 1")
     if not (0 <= successes <= total):
@@ -91,7 +77,6 @@ def wilson_confidence_interval(
 
 
 def evaluate_tcr_at_n(trials: Iterable[TrajectoryTrial], *, horizon_n: int) -> TCRReport:
-    """Compute `TCR@1`, `TCR@N`, multi-turn Trajectory Gap (`TCR@N - TCR@1`), and 95% CI."""
     if horizon_n < 1:
         raise ValueError("horizon_n must be >= 1")
 

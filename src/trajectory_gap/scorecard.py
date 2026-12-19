@@ -98,7 +98,6 @@ def evaluate_25_point_scorecard(assessments: list[ControlAssessment]) -> RiskSco
 
 
 def build_72h_ir_checklist(incident_id: str) -> IncidentArtifactChecklist:
-    """Return a structured 72-hour agentic incident-response forensic preservation plan."""
     return IncidentArtifactChecklist(
         incident_id=incident_id,
         immediate_0_to_4h=(

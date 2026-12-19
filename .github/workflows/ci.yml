@@ -21,11 +21,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install package and test dependencies
+      - name: Install package
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-      - name: Run unit tests
+          pip install -e .
+      - name: Run full unit test suite
         run: python -m unittest discover -s tests -v
-      - name: Run CLI architecture smoke check
-        run: python -m trajectory_gap.cli demo
+      - name: Run CLI architecture demo & mcp.lock self-verification
+        run: |
+          python -m trajectory_gap.cli demo
+          python -m trajectory_gap.cli verify --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock
+      - name: Run Rogue Wire Commit Relay automated simulation
+        run: python examples/live_rogue_wire_demo.py --auto-demo
