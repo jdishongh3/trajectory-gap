@@ -17,7 +17,7 @@ from typing import Any
 from trajectory_gap.mcp_lock import MCPLockVerificationReport
 
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
-TRAJECTORYGATE_VERSION = "0.7.0"
+TRAJECTORYGATE_VERSION = "0.8.0"
 DOCS_BASE_URI = "https://jdishongh3.github.io/trajectory-gap/"
 
 _RULE_CATALOG: tuple[dict[str, Any], ...] = (

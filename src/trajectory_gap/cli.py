@@ -1,10 +1,12 @@
 """
-TrajectoryGate (`trajectory-gap` v0.7.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.8.0) Developer CLI.
 
 Commands:
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
   trajectory-gap lock           — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
-  trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (`--sarif-out` for GitHub Code Scanning)
+  trajectory-gap keygen         — Generate a NIST P-256 (`ES256`) PEM signing keypair for `mcp.lock` attestations
+  trajectory-gap attest         — Sign `mcp.lock` into an in-toto / SLSA v1.0 DSSE provenance attestation
+  trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (`--sarif-out`, `--attestation`, `--public-key`)
   trajectory-gap inspect        — Run a live JSON-RPC 2.0 `tools/list` handshake & audit a stdio MCP server
   trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
   trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
@@ -39,6 +41,12 @@ from trajectory_gap.http_mcp_proxy import (
     MCPHttpEdgeGateway,
     create_http_mcp_proxy_server,
     introspect_http_mcp_server,
+)
+from trajectory_gap.lock_attestation import (
+    MCPLockAttestationBundle,
+    generate_p256_keypair_pem,
+    sign_mcp_lock_attestation,
+    verify_mcp_lock_attestation,
 )
 from trajectory_gap.mcp_lock import MCPLockDocument, build_mcp_lock, verify_mcp_lock
 from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
@@ -160,7 +168,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.7.0",
+        "version": "0.8.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -271,6 +279,24 @@ def main() -> None:
     p_lock.add_argument("--config", default="mcp.json", help="Path to mcp.json config file")
     p_lock.add_argument("--output", default="mcp.lock", help="Output mcp.lock file path")
 
+    p_kg = sub.add_parser(
+        "keygen",
+        help="Generate a NIST P-256 (ES256) PEM signing keypair for mcp.lock SLSA v1.0 attestations.",
+    )
+    p_kg.add_argument("--out-private", required=True, help="Output path for SEC1 EC private key PEM (0600)")
+    p_kg.add_argument("--out-public", required=True, help="Output path for SPKI public key PEM")
+
+    p_att = sub.add_parser(
+        "attest",
+        help="Sign mcp.lock into an in-toto / SLSA v1.0 DSSE provenance attestation bundle.",
+    )
+    p_att.add_argument("--lockfile", default="mcp.lock", help="Path to mcp.lock file")
+    p_att.add_argument("--private-key", required=True, help="Path to NIST P-256 private key PEM")
+    p_att.add_argument("--signer", default="security@enterprise", help="Signer identity recorded in DSSE keyid")
+    p_att.add_argument("--repository", default=None, help="Optional repository identifier")
+    p_att.add_argument("--git-commit", default=None, help="Optional git commit SHA")
+    p_att.add_argument("--output", default="mcp.lock.att.json", help="Output DSSE attestation JSON path")
+
     p_ver = sub.add_parser("verify", help="Verify mcp.json against committed mcp.lock in CI.")
     p_ver.add_argument("--config", default="mcp.json", help="Path to live mcp.json config file")
     p_ver.add_argument("--lockfile", default="mcp.lock", help="Path to committed mcp.lock file")
@@ -283,6 +309,16 @@ def main() -> None:
         "--sarif-out",
         default=None,
         help="Optional output path to write OASIS SARIF 2.1.0 report for GitHub Code Scanning",
+    )
+    p_ver.add_argument(
+        "--attestation",
+        default=None,
+        help="Optional DSSE/SLSA v1.0 attestation bundle (.att.json) to cryptographically verify",
+    )
+    p_ver.add_argument(
+        "--public-key",
+        default=None,
+        help="Trusted NIST P-256 public key PEM path required alongside --attestation",
     )
 
     p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3, Passkey, Webhook & Quorum Console.")
@@ -427,6 +463,60 @@ def main() -> None:
         )
         return
 
+    if args.command == "keygen":
+        _, priv_pem, pub_pem, fp = generate_p256_keypair_pem()
+        priv_path = Path(args.out_private)
+        pub_path = Path(args.out_public)
+        priv_path.parent.mkdir(parents=True, exist_ok=True)
+        pub_path.parent.mkdir(parents=True, exist_ok=True)
+        priv_path.write_text(priv_pem, encoding="utf-8")
+        try:
+            os.chmod(priv_path, 0o600)
+        except OSError:
+            pass
+        pub_path.write_text(pub_pem, encoding="utf-8")
+        print(
+            json.dumps(
+                {
+                    "status": "generated",
+                    "algorithm": "ECDSA-P256-SHA256 (ES256)",
+                    "public_key_fingerprint": fp,
+                    "private_key_path": str(priv_path),
+                    "public_key_path": str(pub_path),
+                },
+                indent=2,
+            )
+        )
+        return
+
+    if args.command == "attest":
+        lock_doc = MCPLockDocument.model_validate_json(
+            Path(args.lockfile).read_text(encoding="utf-8")
+        )
+        priv_pem = Path(args.private_key).read_text(encoding="utf-8")
+        bundle = sign_mcp_lock_attestation(
+            lock_doc,
+            priv_pem,
+            signer_id=args.signer,
+            repository=args.repository,
+            git_commit=args.git_commit,
+        )
+        out_path = Path(args.output)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(bundle.model_dump(), indent=2) + "\n", encoding="utf-8")
+        print(
+            json.dumps(
+                {
+                    "status": "attested",
+                    "attestation": str(out_path),
+                    "subject_overall_sha256": lock_doc.overall_sha256,
+                    "signer_keyid": bundle.signatures[0].keyid,
+                },
+                indent=2,
+            )
+        )
+        return
+
     if args.command == "verify":
         raw_text = Path(args.config).read_text(encoding="utf-8")
         raw_cfg = json.loads(raw_text)
@@ -442,8 +532,28 @@ def main() -> None:
                 lockfile_path=args.lockfile,
                 config_text=raw_text,
             )
-        print(json.dumps(report.model_dump(), indent=2))
-        if not report.verified:
+        output_obj = report.model_dump()
+        att_ok = True
+        if args.attestation or args.public_key:
+            if not (args.attestation and args.public_key):
+                print(
+                    "Error: --attestation and --public-key must be supplied together",
+                    file=sys.stderr,
+                )
+                sys.exit(2)
+            att_bundle = MCPLockAttestationBundle.model_validate_json(
+                Path(args.attestation).read_text(encoding="utf-8")
+            )
+            pub_pem = Path(args.public_key).read_text(encoding="utf-8")
+            att_res = verify_mcp_lock_attestation(
+                lock_doc, att_bundle, trusted_public_key=pub_pem
+            )
+            output_obj["attestation"] = att_res.model_dump()
+            att_ok = att_res.verified
+            if not att_ok:
+                output_obj["verified"] = False
+        print(json.dumps(output_obj, indent=2))
+        if not report.verified or not att_ok:
             sys.exit(1)
         return
 

@@ -47,6 +47,11 @@ from trajectory_gap.siem_exporter import (
     export_events_cef,
     export_events_jsonl,
 )
+from trajectory_gap.tenant_rbac import (
+    TenantPrincipal,
+    TenantRBACRegistry,
+    extract_bearer_token,
+)
 from trajectory_gap.webhook_dispatcher import (
     OutOfBandWebhookDispatcher,
     verify_webhook_signature,
@@ -54,6 +59,7 @@ from trajectory_gap.webhook_dispatcher import (
 
 _ACTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+_TENANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{2,64}$")
 _PROPOSAL_ROUTE_RE = re.compile(r"^/api/v1/proposals/([^/]+)$")
 _ACTION_ROUTE_RE = re.compile(r"^/api/v1/proposals/([^/]+)/(decide|verify)$")
 MAX_BODY_BYTES = 65_536
@@ -110,6 +116,7 @@ class PendingCommitRecord(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     action_id: str
+    tenant_id: str = "default"
     created_at_utc: str
     tool_name: str
     tier: CommitTier
@@ -215,11 +222,14 @@ class CommitRelayStore:
         required_approvals: int | None = None,
         require_passkey: bool | None = None,
         required_roles: tuple[str, ...] = (),
+        tenant_id: str = "default",
     ) -> PendingCommitRecord:
         if not isinstance(action_id, str) or not _ACTION_ID_RE.fullmatch(action_id):
             raise ValueError("action_id must match ^[A-Za-z0-9._-]{4,64}$")
         if not isinstance(tool_name, str) or not _TOOL_NAME_RE.fullmatch(tool_name):
             raise ValueError("tool_name must match ^[A-Za-z0-9_.-]{1,64}$")
+        if not isinstance(tenant_id, str) or not _TENANT_ID_RE.fullmatch(tenant_id):
+            raise ValueError("tenant_id must match ^[A-Za-z0-9._-]{2,64}$")
 
         snapshot, digest = _canonicalize_parameters(parameters)
         eff_tier = tier
@@ -259,6 +269,7 @@ class CommitRelayStore:
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         rec = PendingCommitRecord(
             action_id=action_id,
+            tenant_id=tenant_id,
             created_at_utc=now,
             tool_name=tool_name,
             tier=eff_tier,
@@ -298,6 +309,7 @@ class CommitRelayStore:
                 detail=auto_denied_reason
                 or f"Tier {int(rec.tier)} proposal staged (quorum={rec.required_approvals}, {rec.taint_source_summary})",
                 metadata={
+                    "tenant_id": rec.tenant_id,
                     "parameter_digest": rec.parameter_digest,
                     "tainted": rec.tainted,
                     "required_approvals": rec.required_approvals,
@@ -326,11 +338,24 @@ class CommitRelayStore:
         expected_parameter_digest: str | None = None,
         webauthn_assertion: WebAuthnAssertionPayload | None = None,
         expected_origin: str | None = None,
+        tenant_id: str | None = None,
     ) -> PendingCommitRecord:
         with self._lock:
             if action_id not in self._records:
                 raise KeyError(f"Unknown action_id: {action_id}")
             existing = self._records[action_id]
+            if tenant_id is not None and existing.tenant_id != tenant_id:
+                self._ledger.append_event(
+                    event_type="CROSS_TENANT_BLOCKED",
+                    severity="CRITICAL",
+                    actor=reviewer,
+                    action_id=action_id,
+                    tool_name=existing.tool_name,
+                    atlas_technique="AML.T0048",
+                    detail=f"Blocked cross-tenant decision attempt ({tenant_id} != {existing.tenant_id})",
+                    metadata={"tenant_id": existing.tenant_id, "caller_tenant_id": tenant_id},
+                )
+                raise PermissionError("Cross-tenant decision denied")
             if expected_parameter_digest is not None and not hmac.compare_digest(
                 expected_parameter_digest, existing.parameter_digest
             ):
@@ -498,6 +523,8 @@ class CommitRelayStore:
         self,
         action_id: str,
         live_parameters: dict[str, Any],
+        *,
+        tenant_id: str | None = None,
     ) -> tuple[bool, str]:
         """
         Atomically verify that an approved action's live execution arguments match the exact
@@ -513,6 +540,17 @@ class CommitRelayStore:
             rec = self._records.get(action_id)
             if rec is None:
                 return False, "Action ID not registered in Commit Relay"
+            if tenant_id is not None and rec.tenant_id != tenant_id:
+                self._ledger.append_event(
+                    event_type="CROSS_TENANT_BLOCKED",
+                    severity="CRITICAL",
+                    actor="agent-runtime",
+                    action_id=rec.action_id,
+                    tool_name=rec.tool_name,
+                    detail=f"Blocked cross-tenant execution verification ({tenant_id} != {rec.tenant_id})",
+                    metadata={"tenant_id": rec.tenant_id, "caller_tenant_id": tenant_id},
+                )
+                return False, "Cross-tenant execution verification denied"
             if rec.status == "EXECUTED" or (
                 rec.approval_token and self._ledger.is_token_consumed(rec.approval_token)
             ):
@@ -577,14 +615,20 @@ class CommitRelayStore:
                 )
             return verdict.allowed, verdict.reason
 
-    def get(self, action_id: str) -> PendingCommitRecord | None:
+    def get(self, action_id: str, *, tenant_id: str | None = None) -> PendingCommitRecord | None:
         with self._lock:
             rec = self._records.get(action_id)
-            return copy.deepcopy(rec) if rec is not None else None
+            if rec is None:
+                return None
+            if tenant_id is not None and rec.tenant_id != tenant_id:
+                return None
+            return copy.deepcopy(rec)
 
-    def list_all(self) -> list[PendingCommitRecord]:
+    def list_all(self, *, tenant_id: str | None = None) -> list[PendingCommitRecord]:
         with self._lock:
-            return [copy.deepcopy(r) for r in self._records.values()]
+            if tenant_id is None:
+                return [copy.deepcopy(r) for r in self._records.values()]
+            return [copy.deepcopy(r) for r in self._records.values() if r.tenant_id == tenant_id]
 
     def _notify_slack(self, rec: PendingCommitRecord) -> None:
         safe_params = json.dumps(rec.parameters, indent=2).replace("```", "` ` `")
@@ -875,8 +919,9 @@ def create_relay_http_server(
     port: int = 8787,
     *,
     operator_token: str | None = None,
+    rbac_registry: TenantRBACRegistry | None = None,
 ) -> RelayHTTPServer:
-    """Create a hardened stdlib `RelayHTTPServer` serving `/console` and `/api/v1/proposals`."""
+    """Create a hardened stdlib `RelayHTTPServer` serving `/console`, `/api/v1/proposals`, and optional multi-tenant RBAC."""
     token = operator_token or secrets.token_urlsafe(32)
     allowed_hostnames = {"127.0.0.1", "localhost", "[::1]", host.lower()}
 
@@ -902,6 +947,50 @@ def create_relay_http_server(
         def _has_valid_operator_token(self) -> bool:
             supplied = (self.headers.get("X-CSRF-Token") or "").strip()
             return bool(supplied) and hmac.compare_digest(supplied, token)
+
+        def _authorize_rbac(
+            self,
+            required_scope: str,
+            *,
+            target_tenant_id: str | None = None,
+            claimed_role: str | None = None,
+        ) -> tuple[bool, TenantPrincipal | None]:
+            """
+            When `rbac_registry` is attached, enforce `Authorization: Bearer tgk_...` scope,
+            tenant isolation, and role validation (while allowing the local console CSRF token
+            for interactive operator console admin sessions).
+            """
+            if rbac_registry is None:
+                return True, None
+            bearer = extract_bearer_token(self.headers.get("Authorization"))
+            if bearer is None and self._has_valid_operator_token():
+                return True, None
+            decision = rbac_registry.authorize(
+                bearer,
+                required_scope=required_scope,
+                target_tenant_id=target_tenant_id,
+                claimed_role=claimed_role,
+            )
+            if not decision.authorized:
+                store.ledger.append_event(
+                    event_type="RBAC_ACCESS_DENIED",
+                    severity="HIGH",
+                    actor=decision.principal.actor_name if decision.principal else "anonymous",
+                    detail=f"RBAC denied ({required_scope}): {decision.reason}",
+                    metadata={
+                        "tenant_id": target_tenant_id or (decision.principal.tenant_id if decision.principal else None),
+                        "required_scope": required_scope,
+                        "reason": decision.reason,
+                    },
+                )
+                status = (
+                    HTTPStatus.UNAUTHORIZED
+                    if decision.reason == "invalid_or_revoked_api_key"
+                    else HTTPStatus.FORBIDDEN
+                )
+                self._send_json(status, {"error": decision.reason})
+                return False, None
+            return True, decision.principal
 
         def _check_host_and_origin(self, *, is_mutation: bool) -> bool:
             bound_port = self.server.server_address[1]
@@ -990,7 +1079,12 @@ def create_relay_http_server(
                 return
 
             if parsed.path == "/api/v1/audit/export":
-                if not self._has_valid_operator_token():
+                principal: TenantPrincipal | None = None
+                if rbac_registry is not None:
+                    ok_auth, principal = self._authorize_rbac("audit:export")
+                    if not ok_auth:
+                        return
+                elif not self._has_valid_operator_token():
                     self._send_json(
                         HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
                     )
@@ -998,6 +1092,14 @@ def create_relay_http_server(
                 qs = parse_qs(parsed.query)
                 fmt = (qs.get("format", ["jsonl"])[0] or "jsonl").strip().lower()
                 events = store.ledger.list_events()
+                if principal is not None:
+                    tenant_actions = {r.action_id for r in store.list_all(tenant_id=principal.tenant_id)}
+                    events = [
+                        ev
+                        for ev in events
+                        if ev.metadata.get("tenant_id") == principal.tenant_id
+                        or (ev.action_id is not None and ev.action_id in tenant_actions)
+                    ]
                 if fmt == "otlp":
                     self._send_json(HTTPStatus.OK, build_otlp_trace_payload(events))
                     return
@@ -1021,16 +1123,24 @@ def create_relay_http_server(
                 return
 
             if parsed.path == "/api/v1/proposals":
+                ok_auth, principal = self._authorize_rbac("proposals:read")
+                if not ok_auth:
+                    return
+                tid = principal.tenant_id if principal is not None else None
                 self._send_json(
                     HTTPStatus.OK,
-                    {"proposals": [self._serialize_record(r) for r in store.list_all()]},
+                    {"proposals": [self._serialize_record(r) for r in store.list_all(tenant_id=tid)]},
                 )
                 return
 
             m_get = _PROPOSAL_ROUTE_RE.fullmatch(parsed.path)
             if m_get:
+                ok_auth, principal = self._authorize_rbac("proposals:read")
+                if not ok_auth:
+                    return
+                tid = principal.tenant_id if principal is not None else None
                 action_id = unquote(m_get.group(1))
-                rec = store.get(action_id)
+                rec = store.get(action_id, tenant_id=tid)
                 if rec is None:
                     self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
                 else:
@@ -1050,7 +1160,11 @@ def create_relay_http_server(
             raw_body_bytes, body = loaded
 
             if parsed.path == "/api/v1/passkeys/register":
-                if not self._has_valid_operator_token():
+                if rbac_registry is not None:
+                    ok_auth, _ = self._authorize_rbac("passkeys:register")
+                    if not ok_auth:
+                        return
+                elif not self._has_valid_operator_token():
                     self._send_json(
                         HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
                     )
@@ -1147,6 +1261,9 @@ def create_relay_http_server(
                 return
 
             if parsed.path == "/api/v1/proposals":
+                ok_auth, principal = self._authorize_rbac("proposals:submit")
+                if not ok_auth:
+                    return
                 action_id = body.get("action_id")
                 tool_name = body.get("tool_name")
                 params = body.get("parameters", {})
@@ -1170,6 +1287,11 @@ def create_relay_http_server(
                     return
                 try:
                     tier_val = CommitTier(raw_tier)
+                    eff_tenant = (
+                        principal.tenant_id
+                        if principal is not None
+                        else str(body.get("tenant_id") or "default")
+                    )
                     rec = store.submit_proposal(
                         action_id=action_id,
                         tool_name=tool_name,
@@ -1179,6 +1301,7 @@ def create_relay_http_server(
                         taint_source_summary=str(
                             body.get("taint_source_summary", "Untrusted Context Plane input")
                         ),
+                        tenant_id=eff_tenant,
                     )
                 except FileExistsError as exc:
                     self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
@@ -1196,7 +1319,18 @@ def create_relay_http_server(
                 verb = m_act.group(2)
 
                 if verb == "decide":
-                    if not self._has_valid_operator_token():
+                    claimed_role = str(body["role"]) if body.get("role") else None
+                    principal = None
+                    if rbac_registry is not None:
+                        target_rec = store.get(action_id)
+                        ok_auth, principal = self._authorize_rbac(
+                            "proposals:decide",
+                            target_tenant_id=target_rec.tenant_id if target_rec else None,
+                            claimed_role=claimed_role,
+                        )
+                        if not ok_auth:
+                            return
+                    elif not self._has_valid_operator_token():
                         self._send_json(
                             HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
                         )
@@ -1228,16 +1362,25 @@ def create_relay_http_server(
                     host_hdr = (self.headers.get("Host") or "").strip().lower()
                     origin_hdr = (self.headers.get("Origin") or "").strip().lower()
                     expected_origin = origin_hdr or (f"http://{host_hdr}" if host_hdr else None)
+                    eff_reviewer = (
+                        principal.actor_name
+                        if principal is not None
+                        else str(body.get("reviewer", "operator"))
+                    )
+                    eff_role = claimed_role
+                    if eff_role is None and principal is not None and len(principal.roles) == 1:
+                        eff_role = principal.roles[0]
                     try:
                         updated = store.decide(
                             action_id,
                             approve=raw_approve,
-                            reviewer=str(body.get("reviewer", "operator")),
-                            role=str(body["role"]) if body.get("role") else None,
+                            reviewer=eff_reviewer,
+                            role=eff_role,
                             note=str(body.get("note", "")),
                             expected_parameter_digest=expected_digest,
                             webauthn_assertion=assertion_obj,
                             expected_origin=expected_origin,
+                            tenant_id=principal.tenant_id if principal is not None else None,
                         )
                         self._send_json(HTTPStatus.OK, self._serialize_record(updated))
                     except KeyError:
@@ -1249,13 +1392,20 @@ def create_relay_http_server(
                     return
 
                 if verb == "verify":
+                    ok_auth, principal = self._authorize_rbac("proposals:verify")
+                    if not ok_auth:
+                        return
                     params = body.get("parameters", {})
                     if not isinstance(params, dict):
                         self._send_json(
                             HTTPStatus.BAD_REQUEST, {"error": "parameters_must_be_object"}
                         )
                         return
-                    allowed, reason = store.verify_execution(action_id, params)
+                    allowed, reason = store.verify_execution(
+                        action_id,
+                        params,
+                        tenant_id=principal.tenant_id if principal is not None else None,
+                    )
                     self._send_json(HTTPStatus.OK, {"allowed": allowed, "reason": reason})
                     return
 

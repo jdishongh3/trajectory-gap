@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.7.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.8.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -47,6 +47,19 @@ from trajectory_gap.http_mcp_proxy import (
     MCPHttpEdgeGateway,
     create_http_mcp_proxy_server,
     introspect_http_mcp_server,
+)
+from trajectory_gap.lock_attestation import (
+    AttestationVerificationResult,
+    DSSESignature,
+    MCPLockAttestationBundle,
+    dsse_pae,
+    encode_p256_private_pem,
+    encode_p256_public_pem,
+    generate_p256_keypair_pem,
+    load_p256_private_key,
+    load_p256_public_key,
+    sign_mcp_lock_attestation,
+    verify_mcp_lock_attestation,
 )
 from trajectory_gap.mcp_lock import (
     MCPLockDocument,
@@ -120,6 +133,13 @@ from trajectory_gap.tcr_harness import (
     evaluate_tcr_at_n,
     wilson_confidence_interval,
 )
+from trajectory_gap.tenant_rbac import (
+    RBACDecision,
+    TenantPrincipal,
+    TenantRBACRegistry,
+    VALID_SCOPES,
+    extract_bearer_token,
+)
 from trajectory_gap.webhook_dispatcher import (
     OutOfBandWebhookDispatcher,
     WebhookDispatchResult,
@@ -136,6 +156,7 @@ __all__ = [
     "AirlockValidationError",
     "AirlockVerdict",
     "ApprovalSignature",
+    "AttestationVerificationResult",
     "AuditLedgerEvent",
     "BlastRadiusBudget",
     "CommitApprovalRequiredError",
@@ -145,6 +166,7 @@ __all__ = [
     "CommitTier",
     "ContextProvenance",
     "ControlAssessment",
+    "DSSESignature",
     "EdgeProxyHTTPServer",
     "EdgeTraceRecord",
     "ForensicIncidentBundle",
@@ -152,6 +174,7 @@ __all__ = [
     "IncidentArtifactChecklist",
     "LiveIntrospectionResult",
     "MCPHttpEdgeGateway",
+    "MCPLockAttestationBundle",
     "MCPLockDocument",
     "MCPLockEntry",
     "MCPLockVerificationReport",
@@ -176,16 +199,20 @@ __all__ = [
     "PolicyRule",
     "ProposedAction",
     "ProxySecurityEvent",
+    "RBACDecision",
     "RiskScorecardReport",
     "SQLiteAuditLedger",
     "SanitizedPermitSignal",
     "TCRReport",
     "TaintBlastRadiusReport",
+    "TenantPrincipal",
+    "TenantRBACRegistry",
     "TrajectoryGuard",
     "TrajectorySecurityError",
     "TrajectoryStep",
     "TrajectoryTrial",
     "TwoRoomAirlock",
+    "VALID_SCOPES",
     "WebAuthnAssertionPayload",
     "WebhookDispatchResult",
     "audit_tool_descriptor",
@@ -202,23 +229,32 @@ __all__ = [
     "compute_parameter_digest",
     "compute_policy_digest",
     "create_http_mcp_proxy_server",
+    "dsse_pae",
+    "encode_p256_private_pem",
+    "encode_p256_public_pem",
     "evaluate_25_point_scorecard",
     "evaluate_tcr_at_n",
     "export_events_cef",
     "export_events_jsonl",
+    "extract_bearer_token",
     "extract_p256_from_attestation_object",
     "extract_p256_from_cose_key",
     "format_event_cef",
+    "generate_p256_keypair_pem",
     "introspect_http_mcp_server",
     "introspect_stdio_mcp_server",
+    "load_p256_private_key",
+    "load_p256_public_key",
     "p256_public_key_from_private",
     "p256_verify",
     "sanitize_untrusted_scalar",
+    "sign_mcp_lock_attestation",
     "sign_webhook_payload",
     "verify_mcp_lock",
+    "verify_mcp_lock_attestation",
     "verify_webhook_signature",
     "wilson_confidence_interval",
     "write_mcp_lock_sarif",
 ]
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"

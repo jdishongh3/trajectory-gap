@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-TrajectoryGate v0.7.0 End-to-End Drop-In SDK Demo:
+TrajectoryGate v0.8.0 End-to-End Drop-In SDK Demo:
   - `@guard.protect_tool(...)` with Two-Room Pydantic Airlock + Policy-as-Code (`enterprise_policy.json`)
   - OpenAI `tool_call` & Anthropic `tool_use` drop-in interception (zero third-party SDK deps)
   - Out-of-Band `2-of-2` NIST P-256 Passkey Quorum & Segregation of Duties (Controller + CISO)
@@ -183,7 +183,7 @@ def main() -> None:
 
     chain_ok, _ = relay.ledger.verify_chain()
     summary = {
-        "version": "0.7.0",
+        "version": "0.8.0",
         "readonly_allowed": ro_out,
         "destructive_ddl_blocked": ddl_blocked,
         "quorum_staged_action_id": staged_action_id,

@@ -22,6 +22,14 @@ inputs:
     description: "Optional file path to emit an OASIS SARIF 2.1.0 report for github/codeql-action/upload-sarif"
     required: false
     default: ""
+  attestation-path:
+    description: "Optional path to DSSE/SLSA v1.0 mcp.lock attestation bundle (.att.json)"
+    required: false
+    default: ""
+  public-key-path:
+    description: "Optional path to trusted NIST P-256 SPKI public key PEM for attestation verification"
+    required: false
+    default: ""
 
 outputs:
   verified:
@@ -58,6 +66,8 @@ runs:
         INPUT_LOCKFILE_PATH: ${{ inputs.lockfile-path }}
         INPUT_ALLOW_FLOATING: ${{ inputs.allow-floating-versions }}
         INPUT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+        INPUT_ATTESTATION_PATH: ${{ inputs.attestation-path }}
+        INPUT_PUBLIC_KEY_PATH: ${{ inputs.public-key-path }}
       run: |
         set -euo pipefail
         if [[ ! -f "${INPUT_CONFIG_PATH}" ]]; then
@@ -81,6 +91,9 @@ runs:
         if [[ -n "${INPUT_SARIF_OUTPUT}" ]]; then
           EXTRA_ARGS+=("--sarif-out" "${INPUT_SARIF_OUTPUT}")
           echo "sarif-path=${INPUT_SARIF_OUTPUT}" >> "${GITHUB_OUTPUT}"
+        fi
+        if [[ -n "${INPUT_ATTESTATION_PATH}" || -n "${INPUT_PUBLIC_KEY_PATH}" ]]; then
+          EXTRA_ARGS+=("--attestation" "${INPUT_ATTESTATION_PATH}" "--public-key" "${INPUT_PUBLIC_KEY_PATH}")
         fi
         if "${VENV_PY}" -m trajectory_gap.cli verify \
           --config "${INPUT_CONFIG_PATH}" \

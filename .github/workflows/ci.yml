@@ -58,8 +58,13 @@ jobs:
         run: |
           python -c "from trajectory_gap import CommitRelayStore; s = CommitRelayStore(signing_key=b'ci-smoke-signing-key-2026!', storage_path='${RUNNER_TEMP}/ci_audit.db'); s.submit_proposal(action_id='ci-wire-1', tool_name='execute_wire', parameters={'amount_usd': 100}); s.decide('ci-wire-1', approve=False, reviewer='ci'); s.close()"
           python -m trajectory_gap.cli audit-verify --db "${RUNNER_TEMP}/ci_audit.db"
-          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.7.0|"
+          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.8.0|"
           python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format otlp | grep -q "resourceSpans"
       - name: Smoke-test Policy-as-Code CLI evaluator (enterprise_policy.json)
         run: |
           python -m trajectory_gap.cli policy-eval --policy examples/enterprise_policy.json --tool execute_stripe_payout --params '{"amount_usd": 48500}' | grep -q '"required_approvals": 2'
+      - name: Smoke-test P-256 SLSA v1.0 mcp.lock attestation (keygen, attest, verify)
+        run: |
+          python -m trajectory_gap.cli keygen --out-private "${RUNNER_TEMP}/sec.pem" --out-public "${RUNNER_TEMP}/sec.pub.pem"
+          python -m trajectory_gap.cli attest --lockfile examples/sample_mcp.lock --private-key "${RUNNER_TEMP}/sec.pem" --signer ci-sec@enterprise --output "${RUNNER_TEMP}/sample.att.json"
+          python -m trajectory_gap.cli verify --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock --attestation "${RUNNER_TEMP}/sample.att.json" --public-key "${RUNNER_TEMP}/sec.pub.pem" | grep -q '"verified": true'

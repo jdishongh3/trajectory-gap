@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate (trajectory-gap v0.7.0) | Drop-In Agent SDK, SARIF 2.1.0 mcp.lock Gate, Policy-as-Code &amp; Passkey Quorum</title>
+  <title>TrajectoryGate (trajectory-gap v0.8.0) | Sync/Async SDK, P-256 SLSA v1.0 Attested mcp.lock, Multi-Tenant RBAC &amp; SARIF 2.1.0</title>
   <meta name="description" content="Open-core developer CLI and enterprise runtime control plane for AI agents: mcp.lock SHA-256 manifest pinning, live JSON-RPC MCP rug-pull proxy, Two-Room Pydantic Airlocks, Out-of-Band Tier-3 Commit Authority, and hash-chained Memory Plane Rollback Vault. Created by Jacob William Dishongh (ISBN 979-8-1541-3749-9)." />
   <meta name="author" content="Jacob William Dishongh" />
   <link rel="canonical" href="https://jdishongh3.github.io/trajectory-gap/" />
@@ -20,7 +20,7 @@
         "name": "TrajectoryGate (trajectory-gap)",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.7.0",
+        "softwareVersion": "0.8.0",
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "downloadUrl": "https://github.com/jdishongh3/trajectory-gap",
@@ -76,11 +76,11 @@
 </head>
 <body>
   <main class="wrap">
-    <span class="eyebrow">TrajectoryGate Open-Core v0.7.0 &bull; Drop-In SDK + SARIF 2.1.0 + k-of-n FIDO2 Quorum + Signed Webhooks</span>
+    <span class="eyebrow">TrajectoryGate Open-Core v0.8.0 &bull; P-256 SLSA v1.0 Attestations + Multi-Tenant RBAC + Async SDK + SARIF 2.1.0</span>
     <h1>Deterministic Lockfiles, Live Edge MCP Proxy &amp; Passkey Commit Authority for AI Agents</h1>
     <p class="subtitle">
       Probabilistic prompt filters break across 10-turn agent trajectories.
-      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v0.7.0</code> Python/Pydantic engine)
+      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v0.8.0</code> Python/Pydantic engine)
       pins MCP tool manifests via SHA-256 <code>mcp.lock</code> files in CI and live stdio + Streamable-HTTP/SSE proxy sessions,
       strips indirect prompt-injection channels via Two-Room Pydantic Airlocks, holds irreversible Tier-3 actions for
       asymmetric WebAuthn P-256 Passkey approval, and protects persistent agent memory with hash-chained forensic rollback.
@@ -89,7 +89,7 @@
     <div class="cta-row">
       <a class="btn btn-primary" href="./lab.html">Launch Live Browser Security Lab &rarr;</a>
       <a class="btn" href="./deck.html">Interactive 10-Slide Deck &rarr;</a>
-      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap">GitHub (v0.7.0)</a>
+      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap">GitHub (v0.8.0)</a>
       <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Inquiry">Apply: Q1 2027 Design Partner (5 Slots)</a>
     </div>
 
@@ -123,16 +123,16 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
     <h2>Open-Source Developer Wedge vs. Enterprise Control Plane</h2>
     <div class="grid">
       <article class="card">
-        <h3>mcp.lock + SARIF 2.1.0 GitHub Action (MIT)</h3>
-        <p>Deterministic SHA-256 lockfiles for <code>mcp.json</code> across Claude Code, Cursor, Gemini CLI, and Antigravity. Fails PRs and emits OASIS <strong>SARIF 2.1.0</strong> GitHub Code Scanning alerts on rug-pulls, floating <code>@latest</code>, hardcoded secrets, and SSRF.</p>
+        <h3>SLSA v1.0 Attested mcp.lock + SARIF 2.1.0</h3>
+        <p>Deterministic SHA-256 lockfiles signed with OpenSSL-compatible <strong>NIST P-256 DSSE / SLSA v1.0</strong> attestations (stopping dual-file PR tampering) plus OASIS <strong>SARIF 2.1.0</strong> GitHub Code Scanning alerts.</p>
       </article>
       <article class="card">
-        <h3>Drop-In Agent SDK &amp; Two-Room Airlock</h3>
-        <p>5-line <code>@guard.protect_tool</code> decorator + zero-dep OpenAI <code>tool_call</code> &amp; Anthropic <code>tool_use</code> adapters combining Two-Room Pydantic Airlocks (rejecting <code>U+E0000</code>/BiDi smuggling) with Policy-as-Code and TOCTOU-safe execution.</p>
+        <h3>Sync/Async SDK, MCP Wrapper &amp; Airlock</h3>
+        <p>5-line <code>@guard.protect_tool</code> / <code>@guard.protect_async_tool</code>, zero-dep OpenAI/Anthropic sync+async adapters &amp; <code>wrap_mcp_client_call</code> combining Two-Room Airlocks with Policy-as-Code and TOCTOU-safe execution.</p>
       </article>
       <article class="card">
-        <h3>Policy-as-Code, k-of-n Quorum &amp; Webhooks</h3>
-        <p>Enforce SHA-256-pinned policies (<code>enterprise_policy.json</code>), require <code>2-of-N</code> Controller + CISO FIDO2 P-256 Passkeys with strict SoD, dispatch HMAC-signed Slack/PagerDuty alerts, persist in SQLite WAL, and export CEF/ATLAS/OTLP.</p>
+        <h3>Multi-Tenant RBAC, Quorum &amp; Webhooks</h3>
+        <p>Tenant-isolated <code>tgk_*</code> Bearer API keys (preventing agent self-approval &amp; role spoofing), <code>2-of-N</code> Controller + CISO FIDO2 P-256 Passkey Quorum, HMAC-signed Slack/PagerDuty alerts, SQLite WAL &amp; CEF/OTLP exports.</p>
       </article>
       <article class="card">
         <h3>Stdio &amp; HTTP/SSE Edge MCP Proxy</h3>

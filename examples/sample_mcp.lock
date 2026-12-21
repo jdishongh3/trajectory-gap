@@ -1,5 +1,5 @@
 {
-  "generator": "trajectory-gap/0.7.0",
+  "generator": "trajectory-gap/0.8.0",
   "lockfile_version": "1.0",
   "overall_sha256": "64aadc991d644bae4d936ec6890c63598dc14fe5b47772ec254bfcf56383ebe2",
   "servers": {

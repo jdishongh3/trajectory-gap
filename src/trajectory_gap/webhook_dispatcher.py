@@ -332,7 +332,7 @@ class OutOfBandWebhookDispatcher:
         body_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         headers = {
             "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "TrajectoryGate-WebhookDispatcher/0.7.0",
+            "User-Agent": "TrajectoryGate-WebhookDispatcher/0.8.0",
         }
         sig_header: str | None = None
         if self._secret:

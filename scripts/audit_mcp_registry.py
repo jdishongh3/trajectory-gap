@@ -65,7 +65,7 @@ def fetch_official_registry_servers(target_count: int = 100) -> list[dict[str, A
             url,
             headers={
                 "Accept": "application/json, application/problem+json",
-                "User-Agent": "TrajectoryGate-MCP-Audit/0.7.0",
+                "User-Agent": "TrajectoryGate-MCP-Audit/0.8.0",
             },
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
@@ -268,7 +268,7 @@ def render_markdown_report(report: dict[str, Any]) -> str:
         f"- **Source Catalog:** `{report['source']}`",
         f"- **Servers Audited (`N`):** `{n}`",
         f"- **Generated (UTC):** `{report['generated_at_utc']}`",
-        "- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.7.0`).",
+        "- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.8.0`).",
         "",
         "## Summary Findings",
         "",
