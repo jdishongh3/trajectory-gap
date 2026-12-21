@@ -285,7 +285,7 @@ class TestObservabilityAndDeployKit(unittest.TestCase):
         grafana = json.loads(
             (REPO_ROOT / "deploy" / "grafana-dashboard.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(grafana["uid"], "trajectorygate-control-plane-v090")
+        self.assertEqual(grafana["uid"], "trajectorygate-control-plane-v100")
         self.assertGreaterEqual(len(grafana["panels"]), 6)
 
 

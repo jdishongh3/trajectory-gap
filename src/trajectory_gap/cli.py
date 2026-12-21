@@ -1,7 +1,8 @@
 """
-TrajectoryGate (`trajectory-gap` v0.9.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v1.0.0) Developer CLI.
 
 Commands:
+  trajectory-gap doctor         — Run 12-control cryptographic & adversarial self-audit (+ optional workspace check)
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
   trajectory-gap lock           — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
   trajectory-gap keygen         — Generate a NIST P-256 (`ES256`) PEM signing keypair for `mcp.lock`/BOM attestations
@@ -31,6 +32,7 @@ import secrets
 import sys
 from pathlib import Path
 
+from trajectory_gap._version import __version__
 from trajectory_gap.airlock import SanitizedPermitSignal, TwoRoomAirlock
 from trajectory_gap.audit_ledger import SQLiteAuditLedger
 from trajectory_gap.bom_exporter import (
@@ -46,6 +48,7 @@ from trajectory_gap.commit_ladder import (
     ProposedAction,
 )
 from trajectory_gap.commit_relay import CommitRelayStore, create_relay_http_server
+from trajectory_gap.doctor import run_security_doctor
 from trajectory_gap.http_mcp_proxy import (
     MCPHttpEdgeGateway,
     create_http_mcp_proxy_server,
@@ -178,7 +181,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.9.0",
+        "version": __version__,
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -284,6 +287,14 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("demo", help="Run end-to-end verification of airlock, MCP pinning, and TCR@N.")
+
+    p_doc = sub.add_parser(
+        "doctor",
+        help="Run 12-control cryptographic & adversarial self-audit (+ optional workspace check).",
+    )
+    p_doc.add_argument("--config", default=None, help="Optional workspace mcp.json to verify")
+    p_doc.add_argument("--lockfile", default=None, help="Optional workspace mcp.lock to verify")
+    p_doc.add_argument("--policy", default=None, help="Optional workspace Policy-as-Code JSON to validate")
 
     p_lock = sub.add_parser("lock", help="Generate deterministic SHA-256 mcp.lock from mcp.json.")
     p_lock.add_argument("--config", default="mcp.json", help="Path to mcp.json config file")
@@ -484,6 +495,17 @@ def main() -> None:
 
     if args.command in (None, "demo"):
         print(json.dumps(run_demo(), indent=2))
+        return
+
+    if args.command == "doctor":
+        doc_report = run_security_doctor(
+            config_path=args.config,
+            lockfile_path=args.lockfile,
+            policy_path=args.policy,
+        )
+        print(json.dumps(doc_report.model_dump(), indent=2))
+        if not doc_report.all_passed:
+            sys.exit(1)
         return
 
     if args.command == "lock":

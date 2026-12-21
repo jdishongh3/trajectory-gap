@@ -23,6 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from trajectory_gap._version import __version__
 from trajectory_gap.mcp_lock import MCPLockDocument, _compute_entry_sha256
 from trajectory_gap.passkey_auth import (
     _N as _P256_N,
@@ -271,7 +272,7 @@ def sign_mcp_lock_attestation(
             "runDetails": {
                 "builder": {
                     "id": "https://github.com/jdishongh3/trajectory-gap",
-                    "version": {"trajectory-gap": "0.9.0"},
+                    "version": {"trajectory-gap": __version__},
                 },
                 "metadata": {
                     "invocationId": f"tg-attest-{secrets.token_hex(8)}",

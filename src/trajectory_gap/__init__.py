@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.9.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v1.0.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -7,6 +7,7 @@ Author: Jacob William Dishongh (ISBN 979-8-1541-3749-9)
 Repository: https://github.com/jdishongh3/trajectory-gap
 """
 
+from trajectory_gap._version import __version__
 from trajectory_gap.adapters import (
     AirlockValidationError,
     CommitApprovalRequiredError,
@@ -46,6 +47,11 @@ from trajectory_gap.commit_relay import (
     CommitRelayStore,
     PendingCommitRecord,
     compute_parameter_digest,
+)
+from trajectory_gap.doctor import (
+    DoctorControlCheck,
+    DoctorReport,
+    run_security_doctor,
 )
 from trajectory_gap.http_mcp_proxy import (
     EdgeProxyHTTPServer,
@@ -173,6 +179,8 @@ __all__ = [
     "ContextProvenance",
     "ControlAssessment",
     "DSSESignature",
+    "DoctorControlCheck",
+    "DoctorReport",
     "EdgeProxyHTTPServer",
     "EdgeTraceRecord",
     "ForensicIncidentBundle",
@@ -254,6 +262,7 @@ __all__ = [
     "load_p256_public_key",
     "p256_public_key_from_private",
     "p256_verify",
+    "run_security_doctor",
     "sanitize_untrusted_scalar",
     "sign_cyclonedx_bom_dsse",
     "sign_mcp_lock_attestation",
@@ -266,5 +275,3 @@ __all__ = [
     "write_cyclonedx_bom",
     "write_mcp_lock_sarif",
 ]
-
-__version__ = "0.9.0"

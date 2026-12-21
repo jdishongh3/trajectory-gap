@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from trajectory_gap._version import __version__
 from trajectory_gap.mcp_pinning import (
     MCPToolDescriptor,
     audit_endpoint_ssrf,
@@ -158,7 +159,7 @@ class MCPLockDocument(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     lockfile_version: str = "1.0"
-    generator: str = "trajectory-gap/0.9.0"
+    generator: str = f"trajectory-gap/{__version__}"
     overall_sha256: str
     servers: dict[str, MCPLockEntry] = Field(default_factory=dict)
 

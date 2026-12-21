@@ -14,10 +14,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+from trajectory_gap._version import __version__
 from trajectory_gap.mcp_lock import MCPLockVerificationReport
 
 SARIF_SCHEMA_URI = "https://json.schemastore.org/sarif-2.1.0.json"
-TRAJECTORYGATE_VERSION = "0.9.0"
+TRAJECTORYGATE_VERSION = __version__
 DOCS_BASE_URI = "https://jdishongh3.github.io/trajectory-gap/"
 
 _RULE_CATALOG: tuple[dict[str, Any], ...] = (

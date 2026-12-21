@@ -28,6 +28,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict
 
+from trajectory_gap._version import __version__
 from trajectory_gap.mcp_pinning import audit_endpoint_ssrf
 
 WebhookFormat = Literal["slack", "pagerduty", "generic"]
@@ -332,7 +333,7 @@ class OutOfBandWebhookDispatcher:
         body_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
         headers = {
             "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "TrajectoryGate-WebhookDispatcher/0.9.0",
+            "User-Agent": f"TrajectoryGate-WebhookDispatcher/{__version__}",
         }
         sig_header: str | None = None
         if self._secret:

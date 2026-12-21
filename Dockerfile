@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Hardened Multi-Stage Non-Root Container for TrajectoryGate Commit Relay (v0.9.0)
+# Hardened Multi-Stage Non-Root Container for TrajectoryGate Commit Relay (v1.0.0 GA)
 FROM python:3.12-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

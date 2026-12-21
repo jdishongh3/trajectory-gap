@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from trajectory_gap import __version__
 from trajectory_gap.audit_ledger import SQLiteAuditLedger
 from trajectory_gap.commit_relay import CommitRelayStore, create_relay_http_server
 from trajectory_gap.passkey_auth import (
@@ -209,7 +210,7 @@ class TestAuditLedgerFido2AndSiem(unittest.TestCase):
 
                 # Export SIEM CEF, JSONL, and OpenTelemetry OTLP spans
                 cef_text = export_events_cef(events)
-                self.assertIn("CEF:0|TrajectoryGate|trajectory-gap|0.9.0|", cef_text)
+                self.assertIn(f"CEF:0|TrajectoryGate|trajectory-gap|{__version__}|", cef_text)
                 self.assertIn("REPLAY_BLOCKED", cef_text)
 
                 jsonl_lines = [
@@ -265,7 +266,7 @@ class TestAuditLedgerFido2AndSiem(unittest.TestCase):
 
             hdrs = {"X-CSRF-Token": srv.operator_token}
             for fmt, needle in (
-                ("cef", "CEF:0|TrajectoryGate|trajectory-gap|0.9.0|"),
+                ("cef", f"CEF:0|TrajectoryGate|trajectory-gap|{__version__}|"),
                 ("jsonl", "trajectorygate.audit.v1"),
                 ("otlp", "resourceSpans"),
             ):

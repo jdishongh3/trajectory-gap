@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from trajectory_gap._version import __version__
 from trajectory_gap.lock_attestation import (
     dsse_pae,
     load_p256_private_key,
@@ -42,7 +43,7 @@ from trajectory_gap.policy_engine import PolicyEngine
 
 CYCLONEDX_SCHEMA_URI = "http://cyclonedx.org/schema/bom-1.6.schema.json"
 CYCLONEDX_DSSE_PAYLOAD_TYPE = "application/vnd.cyclonedx+json"
-TRAJECTORYGATE_VERSION = "0.9.0"
+TRAJECTORYGATE_VERSION = __version__
 
 _NPM_PIN_RE = re.compile(r"^((?:@[a-z0-9._-]+/)?[a-z0-9._-]+)@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$")
 _PYPI_PIN_RE = re.compile(r"^([A-Za-z0-9._-]+)==(\d+(?:\.\d+){1,3}(?:[a-zA-Z0-9._-]+)?)$")

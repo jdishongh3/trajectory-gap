@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from trajectory_gap._version import __version__
 from trajectory_gap.audit_ledger import SQLiteAuditLedger
 from trajectory_gap.commit_ladder import (
     AgentPlane,
@@ -1099,7 +1100,7 @@ def create_relay_http_server(
                     {
                         "status": "ok",
                         "service": "trajectorygate-commit-relay",
-                        "version": "0.9.0",
+                        "version": __version__,
                         "rbac_enabled": rbac_registry is not None,
                         "passkeys_enrolled": len(store.passkey_registry.list_credentials()),
                         "uptime_seconds": round(max(0.0, time.monotonic() - started_monotonic), 3),

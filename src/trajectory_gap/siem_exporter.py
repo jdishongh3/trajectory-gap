@@ -15,6 +15,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from trajectory_gap._version import __version__
 from trajectory_gap.audit_ledger import AuditLedgerEvent
 
 _CEF_SEVERITY_MAP: dict[str, int] = {
@@ -73,7 +74,7 @@ def format_event_cef(event: AuditLedgerEvent) -> str:
             "CEF:0",
             "TrajectoryGate",
             "trajectory-gap",
-            "0.9.0",
+            __version__,
             _cef_escape_header(event.event_type),
             _cef_escape_header(event.event_type),
             str(sev_num),
@@ -174,12 +175,12 @@ def build_otlp_trace_payload(
                 "resource": {
                     "attributes": [
                         {"key": "service.name", "value": {"stringValue": service_name}},
-                        {"key": "service.version", "value": {"stringValue": "0.9.0"}},
+                        {"key": "service.version", "value": {"stringValue": __version__}},
                     ]
                 },
                 "scopeSpans": [
                     {
-                        "scope": {"name": "trajectory_gap.siem_exporter", "version": "0.9.0"},
+                        "scope": {"name": "trajectory_gap.siem_exporter", "version": __version__},
                         "spans": spans,
                     }
                 ],

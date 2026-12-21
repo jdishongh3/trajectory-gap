@@ -1,6 +1,6 @@
 {
-  "title": "TrajectoryGate Enterprise AI Control Plane (v0.9.0)",
-  "uid": "trajectorygate-control-plane-v090",
+  "title": "TrajectoryGate Enterprise AI Control Plane (v1.0.0 GA)",
+  "uid": "trajectorygate-control-plane-v100",
   "schemaVersion": 39,
   "version": 1,
   "refresh": "15s",

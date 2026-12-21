@@ -17,7 +17,7 @@ metadata:
   name: trajectorygate-relay
   labels:
     app.kubernetes.io/name: trajectorygate-relay
-    app.kubernetes.io/version: "0.9.0"
+    app.kubernetes.io/version: "1.0.0"
 spec:
   replicas: 1
   strategy:
@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: relay
-          image: ghcr.io/jdishongh3/trajectory-gap:0.9.0
+          image: ghcr.io/jdishongh3/trajectory-gap:1.0.0
           imagePullPolicy: IfNotPresent
           args:
             - "--host"

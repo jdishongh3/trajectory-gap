@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - name: Set up Python ${{ matrix.python-version }}
@@ -27,6 +27,9 @@ jobs:
           pip install -e .
       - name: Run full unit test suite
         run: python -m unittest discover -s tests -v
+      - name: Run 12-control trajectory-gap doctor self-audit
+        run: |
+          python -m trajectory_gap.cli doctor --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock --policy examples/enterprise_policy.json | grep -q '"all_passed": true'
       - name: Run CLI architecture demo, live MCP inspect, vault rollback & mcp.lock self-verification
         run: |
           python -m trajectory_gap.cli demo
@@ -58,7 +61,7 @@ jobs:
         run: |
           python -c "from trajectory_gap import CommitRelayStore; s = CommitRelayStore(signing_key=b'ci-smoke-signing-key-2026!', storage_path='${RUNNER_TEMP}/ci_audit.db'); s.submit_proposal(action_id='ci-wire-1', tool_name='execute_wire', parameters={'amount_usd': 100}); s.decide('ci-wire-1', approve=False, reviewer='ci'); s.close()"
           python -m trajectory_gap.cli audit-verify --db "${RUNNER_TEMP}/ci_audit.db"
-          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.9.0|"
+          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|1.0.0|"
           python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format otlp | grep -q "resourceSpans"
       - name: Smoke-test Policy-as-Code CLI evaluator (enterprise_policy.json)
         run: |

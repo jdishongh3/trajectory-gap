@@ -1,4 +1,4 @@
-# `trajectory-gap` (v0.9.0) — Sync/Async SDK, SLSA v1.0 Attested `mcp.lock`, CycloneDX 1.6 AI-BOM, Persistent RBAC & K8s/Prometheus
+# `trajectory-gap` (v1.0.0 GA) — Enterprise Agentic AI Security Engine: Sync/Async SDK, SLSA v1.0 `mcp.lock`, CycloneDX 1.6 AI-BOM, Persistent RBAC & Passkey Quorum
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
 [![Security Lab](https://img.shields.io/badge/Interactive-Security_Lab-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/lab.html)
@@ -11,16 +11,16 @@
 
 ---
 
-## What's New in `v0.9.0` (CycloneDX 1.6 AI-BOM/CBOM, Persistent SQLite RBAC & Hardened K8s/Prometheus Kit)
+## What's New in `v1.0.0` GA (Production/Stable Release)
 
-1. **CycloneDX 1.6 AI-BOM / MCP-BOM / CBOM Generator & P-256 DSSE Signer (`bom_exporter.py`, `trajectory-gap bom`)**:
-   Generates compliance-ready **CycloneDX 1.6** JSON inventories (`specVersion: "1.6"`) listing every pinned MCP server (`SHA-256`, standardized npm/PyPI/OCI `purl`, ambient env footprint, risk posture), Policy-as-Code bundle SHA-256, cryptographic algorithm inventory (`cryptoProperties`), dependency graph, and optional NIST P-256 (`ES256`) DSSE signature.
-2. **Crash-Safe Persistent SQLite WAL Multi-Tenant RBAC & Key Management CLI (`audit_ledger.py`, `tenant_rbac.py`, `key-issue` / `key-list` / `key-revoke`, `relay --rbac`)**:
-   Persists SHA-256-hashed `tgk_*` Bearer API keys and revocations across restarts in SQLite WAL (`rbac_keys` table) while chaining `API_KEY_ISSUED` / `API_KEY_REVOKED` events into the tamper-evident hash-chained audit ledger.
-3. **Production Observability (`/healthz`, `/readyz`, Prometheus `/metrics`) & Hardened Deployment Kit (`Dockerfile`, `deploy/`)**:
-   Adds native Prometheus exposition metrics (`trajectorygate_relay_proposals_total`, `trajectorygate_relay_audit_events_total`, `trajectorygate_relay_passkeys_enrolled`, `trajectorygate_relay_rbac_keys_active`) alongside a multi-stage non-root UID `10001` [`Dockerfile`](Dockerfile), [`deploy/docker-compose.yml`](deploy/docker-compose.yml), read-only rootfs [`deploy/k8s-deployment.yaml`](deploy/k8s-deployment.yaml), and importable [`deploy/grafana-dashboard.json`](deploy/grafana-dashboard.json).
-4. **Full Defense Stack (`v0.1.0`–`v0.8.0`)**:
-   OpenSSL-verified NIST P-256 DSSE / SLSA v1.0 `mcp.lock` attestations (`lock_attestation.py`), sync & `asyncio` SDK + OpenAI/Anthropic/`mcp` client adapters (`adapters.py`), OASIS SARIF 2.1.0 GitHub Action (`sarif_exporter.py`), SSRF-hardened signed Slack/PagerDuty webhooks (`webhook_dispatcher.py`), Policy-as-Code + `2-of-N` FIDO2 Passkey Quorum (`policy_engine.py`), stdio & HTTP/SSE Edge Proxies, Memory Rollback Vault, SIEM CEF/JSONL/OTLP exports, and Live Browser Lab ([Launch Live Lab →](https://jdishongh3.github.io/trajectory-gap/lab.html)).
+1. **12-Control Cryptographic Self-Audit (`doctor.py`, `trajectory-gap doctor`) & Concurrency-Verified GA Stability**:
+   Run `trajectory-gap doctor --config mcp.json --lockfile mcp.lock --policy enterprise_policy.json` in CI or production to execute 12 live adversarial & cryptographic invariant checks (Airlock Unicode smuggling, SSRF, `mcp.lock` drift, P-256 SLSA v1.0 attestation, CycloneDX 1.6 AI-BOM, SARIF 2.1.0, Policy-as-Code, `2-of-2` Passkey Quorum/SoD, TOCTOU/replay, Multi-Tenant RBAC, SQLite WAL SQL-row forgery detection, and Memory Vault rollback). Verified under 10-thread simultaneous replay race chaos testing (`1/10` atomic execution, `9/10` `REPLAY_BLOCKED`), PEP 561 `py.typed`, Python 3.10–3.12 CI matrix, and full [`CHANGELOG.md`](CHANGELOG.md).
+2. **CycloneDX 1.6 AI-BOM / CBOM + P-256 SLSA v1.0 Attested `mcp.lock` + SARIF 2.1.0 (`bom_exporter.py`, `lock_attestation.py`, `sarif_exporter.py`, `action.yml`)**:
+   Deterministic SHA-256 lockfiles, OpenSSL-verified NIST P-256 (`ES256`) DSSE / SLSA v1.0 attestations defeating dual-file PR tampering, CycloneDX 1.6 AI-BOM/CBOM JSON exports (`purl`, Policy SHA-256, `cryptoProperties`), and OASIS SARIF 2.1.0 GitHub Code Scanning alerts (`TG-MCP-001`..`TG-MCP-008`).
+3. **Sync/Async Drop-In Agent SDK, Persistent Multi-Tenant RBAC & Hardened K8s/Prometheus Kit (`adapters.py`, `tenant_rbac.py`, `audit_ledger.py`, `Dockerfile`, `deploy/`)**:
+   5-line `@guard.protect_tool` / `@guard.protect_async_tool`, zero-dep OpenAI/Anthropic sync+async interceptors & `wrap_mcp_client_call`, crash-safe SQLite WAL `tgk_*` Bearer API keys (`key-issue`/`key-list`/`key-revoke`), `/healthz` + Prometheus `/metrics`, non-root UID `10001` [`Dockerfile`](Dockerfile), read-only rootfs [`deploy/k8s-deployment.yaml`](deploy/k8s-deployment.yaml), and [`deploy/grafana-dashboard.json`](deploy/grafana-dashboard.json).
+4. **Policy-as-Code, `2-of-N` FIDO2 Passkey Quorum, Signed Webhooks, Edge Proxies, Memory Vault & Live Lab ([Launch Live Lab →](https://jdishongh3.github.io/trajectory-gap/lab.html))**:
+   Git-pinned policies ([`examples/enterprise_policy.json`](examples/enterprise_policy.json)), SSRF-hardened HMAC-SHA256 Slack/PagerDuty alerts & replay-safe callbacks, stdio & Streamable-HTTP/SSE MCP rug-pull proxies, hash-chained Memory Plane Rollback Vault, SIEM CEF/JSONL/OTLP exports, and our live `N = 100` Official MCP Registry audit ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md): **100.0%** missing digest pins, **11.0%** ambient secrets/auth headers, **2.0%** high-privilege surfaces).
 
 ---
 
@@ -30,6 +30,9 @@
 git clone https://github.com/jdishongh3/trajectory-gap.git
 cd trajectory-gap
 python3 -m venv .venv && ./.venv/bin/pip install -e .
+
+# 0. Verify all 12 built-in cryptographic & adversarial security controls in one command
+./.venv/bin/trajectory-gap doctor --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock --policy examples/enterprise_policy.json
 
 # 1. Generate, sign (SLSA v1.0 DSSE P-256), export CycloneDX 1.6 AI-BOM & verify mcp.lock
 ./.venv/bin/trajectory-gap lock --config examples/sample_mcp.json --output mcp.lock
@@ -53,7 +56,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ```yaml
 - name: Verify Signed MCP Lockfile & Emit SARIF 2.1.0
-  uses: jdishongh3/trajectory-gap@v0.9.0
+  uses: jdishongh3/trajectory-gap@v1.0.0
   with:
     config-path: "mcp.json"
     lockfile-path: "mcp.lock"
@@ -74,6 +77,7 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 | Module / Path | Role |
 | :--- | :--- |
+| `src/trajectory_gap/doctor.py` | **12-Control Self-Audit Engine**: `trajectory-gap doctor` verifying all 12 cryptographic/security invariants + live workspace config & policy checks. |
 | `src/trajectory_gap/bom_exporter.py` | **CycloneDX 1.6 AI-BOM / CBOM Engine**: Emits CycloneDX 1.6 JSON (`purl`, Policy SHA-256, `cryptoProperties`) + NIST P-256 DSSE signature. |
 | `deploy/` + `Dockerfile` | **Production Container & K8s Kit**: Non-root UID `10001` multi-stage `Dockerfile`, Docker Compose, read-only rootfs K8s `Deployment`, and Grafana dashboard. |
 | `src/trajectory_gap/lock_attestation.py` | **P-256 SLSA v1.0 Attestation Engine**: Zero-dep NIST P-256 PEM keygen & DSSE v1 / in-toto SLSA v1.0 signing/verification (OpenSSL-verified). |

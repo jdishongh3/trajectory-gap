@@ -3,7 +3,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-    image: trajectorygate:0.9.0
+    image: trajectorygate:1.0.0
     container_name: trajectorygate-relay
     read_only: true
     security_opt:
