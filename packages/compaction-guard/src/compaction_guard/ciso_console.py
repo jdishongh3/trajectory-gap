@@ -12,7 +12,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from .policy_gate import canonical_json
 
@@ -21,22 +21,22 @@ from .policy_gate import canonical_json
 class QuarantinedAction:
     request_id: str
     tool_name: str
-    args: Dict[str, Any]
+    args: dict[str, Any]
     args_sha256: str
     created_ns: int
     status: str = "PENDING"
-    operator_id: Optional[str] = None
-    approval_token: Optional[str] = None
+    operator_id: str | None = None
+    approval_token: str | None = None
 
 
 class Tier3QuarantineQueue:
     """Holds high-impact Tier-3 agent proposals awaiting human CISO approval."""
 
     def __init__(self) -> None:
-        self._items: Dict[str, QuarantinedAction] = {}
+        self._items: dict[str, QuarantinedAction] = {}
         self._lock = threading.Lock()
 
-    def enqueue(self, tool_name: str, args: Dict[str, Any], args_sha256: str) -> QuarantinedAction:
+    def enqueue(self, tool_name: str, args: dict[str, Any], args_sha256: str) -> QuarantinedAction:
         req_id = f"t3-{secrets.token_hex(6)}"
         item = QuarantinedAction(
             request_id=req_id,
@@ -49,7 +49,7 @@ class Tier3QuarantineQueue:
             self._items[req_id] = item
         return item
 
-    def get(self, request_id: str) -> Optional[QuarantinedAction]:
+    def get(self, request_id: str) -> QuarantinedAction | None:
         with self._lock:
             return self._items.get(request_id)
 
@@ -61,12 +61,12 @@ class Tier3QuarantineQueue:
 class CisoApprovalConsole:
     """Issues and verifies single-use, parameter-bound out-of-band operator HMAC quorum tokens."""
 
-    def __init__(self, ciso_secret: bytes, queue: Optional[Tier3QuarantineQueue] = None) -> None:
+    def __init__(self, ciso_secret: bytes, queue: Tier3QuarantineQueue | None = None) -> None:
         if not isinstance(ciso_secret, (bytes, bytearray)) or len(ciso_secret) < 16:
             raise ValueError("ciso_secret must be at least 16 bytes")
         self._ciso_secret = bytes(ciso_secret)
         self.queue = queue or Tier3QuarantineQueue()
-        self._consumed_tokens: Dict[str, int] = {}
+        self._consumed_tokens: dict[str, int] = {}
         self._lock = threading.Lock()
 
     def _prune_expired_locked(self, now_ns: int) -> None:
@@ -97,7 +97,7 @@ class CisoApprovalConsole:
         tool_name: str,
         args_sha256: str,
         operator_id: str = "ciso@trajectorygate.io",
-        exp_ns: Optional[int] = None,
+        exp_ns: int | None = None,
     ) -> str:
         if not operator_id or ":" in operator_id or any(c.isspace() for c in operator_id):
             raise ValueError("operator_id must be non-empty without ':' or whitespace")
@@ -119,7 +119,7 @@ class CisoApprovalConsole:
         tool_name: str,
         args_sha256: str,
         now_ns: int,
-    ) -> Tuple[bool, str, str, int, str]:
+    ) -> tuple[bool, str, str, int, str]:
         """Validate token syntax, expiry, and HMAC without mutating consumed state."""
         if not isinstance(token, str) or not token:
             return False, "invalid_ciso_quorum_signature", "", 0, ""
@@ -170,13 +170,13 @@ class CisoApprovalConsole:
 
     def verify_quorum_approvals(
         self,
-        tokens: List[str],
+        tokens: list[str],
         tool_name: str,
         args_sha256: str,
         *,
         min_quorum: int = 2,
         consume: bool = True,
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """Atomically verify k-of-n distinct operator co-signatures (Segregation of Duties)."""
         if min_quorum < 1:
             return False, "invalid_min_quorum"
@@ -184,7 +184,7 @@ class CisoApprovalConsole:
             return False, f"insufficient_ciso_quorum:{len(tokens)}<{min_quorum}"
 
         now_ns = time.time_ns()
-        parsed: List[Tuple[str, int, str]] = []
+        parsed: list[tuple[str, int, str]] = []
         seen_operators: set[str] = set()
         seen_sigs: set[str] = set()
 

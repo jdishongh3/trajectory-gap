@@ -9,11 +9,12 @@ import math
 import os
 import posixpath
 import time
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Tuple
+from typing import Any
 from urllib.parse import unquote
 
-_PATH_ARG_KEYS: FrozenSet[str] = frozenset({
+_PATH_ARG_KEYS: frozenset[str] = frozenset({
     "path",
     "target_path",
     "file_path",
@@ -75,7 +76,7 @@ def _path_matches_prefix(norm_path: str, raw_prefix: str) -> bool:
     return norm_path == prefix or norm_path.startswith(prefix + "/")
 
 
-def _iter_path_values(obj: Any) -> Iterator[Tuple[str, Any]]:
+def _iter_path_values(obj: Any) -> Iterator[tuple[str, Any]]:
     """Recursively extract all path-bearing arguments to defeat decoy-key smuggling."""
     if isinstance(obj, dict):
         for k, v in obj.items():
@@ -105,9 +106,9 @@ class PolicyPin:
     """Immutable constraint block pinned outside mutable LLM context compaction windows."""
 
     policy_id: str
-    allowed_tools: FrozenSet[str]
-    allowed_path_prefixes: Tuple[str, ...]
-    denied_path_prefixes: Tuple[str, ...] = ("/etc", "/proc", "/root", "/var/run/secrets")
+    allowed_tools: frozenset[str]
+    allowed_path_prefixes: tuple[str, ...]
+    denied_path_prefixes: tuple[str, ...] = ("/etc", "/proc", "/root", "/var/run/secrets")
     max_tier: int = 2
     max_amount_usd: float = 500.0
     read_only: bool = False
@@ -122,8 +123,8 @@ class PolicyPin:
         if self.required_ciso_quorum < 1 or isinstance(self.required_ciso_quorum, bool):
             raise ValueError("PolicyPin.required_ciso_quorum must be an integer >= 1")
 
-    def to_dict(self) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "policy_id": self.policy_id,
             "allowed_tools": sorted(self.allowed_tools),
             "allowed_path_prefixes": [normalize_virtual_path(p) for p in self.allowed_path_prefixes],
@@ -146,18 +147,18 @@ class CapabilityBundle:
     """Cryptographically attenuated HMAC capability token for sub-agent delegation."""
 
     bundle_id: str
-    parent_id: Optional[str]
+    parent_id: str | None
     depth: int
-    allowed_tools: Tuple[str, ...]
-    allowed_path_prefixes: Tuple[str, ...]
+    allowed_tools: tuple[str, ...]
+    allowed_path_prefixes: tuple[str, ...]
     max_tier: int
     max_amount_usd: float
     expires_at_ns: int
     chain_mac: str
-    policy_hash: Optional[str] = None
+    policy_hash: str | None = None
 
-    def payload_dict(self) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {
+    def payload_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
             "bundle_id": self.bundle_id,
             "parent_id": self.parent_id,
             "depth": self.depth,
@@ -171,17 +172,17 @@ class CapabilityBundle:
             payload["policy_hash"] = self.policy_hash
         return payload
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         data = self.payload_dict()
         data["chain_mac"] = self.chain_mac
         return data
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "CapabilityBundle":
+    def from_dict(cls, data: dict[str, Any]) -> CapabilityBundle:
         raw_tools = data["allowed_tools"]
         raw_paths = data["allowed_path_prefixes"]
         if not isinstance(raw_tools, (list, tuple)) or not isinstance(raw_paths, (list, tuple)):
-            raise ValueError("allowed_tools and allowed_path_prefixes must be lists")
+            raise TypeError("allowed_tools and allowed_path_prefixes must be lists")
         max_tier = data["max_tier"]
         max_amount = data["max_amount_usd"]
         depth = data["depth"]
@@ -191,7 +192,7 @@ class CapabilityBundle:
         if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
             raise ValueError("Invalid capability depth")
         if isinstance(exp_ns, bool) or not isinstance(exp_ns, int):
-            raise ValueError("Invalid capability expires_at_ns")
+            raise TypeError("Invalid capability expires_at_ns")
         if not _is_valid_finite_non_negative_number(max_amount):
             raise ValueError("Invalid capability max_amount_usd")
         return cls(
@@ -214,7 +215,7 @@ class CapabilityBundle:
         policy: PolicyPin,
         ttl_seconds: float = 300.0,
         bundle_id: str = "cap-root-0",
-    ) -> "CapabilityBundle":
+    ) -> CapabilityBundle:
         if not _is_valid_finite_non_negative_number(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("ttl_seconds must be a finite positive number")
         exp_ns = time.time_ns() + int(ttl_seconds * 1_000_000_000)
@@ -262,7 +263,7 @@ def attenuate_capability(
     requested_paths: Iterable[str],
     requested_max_tier: int,
     requested_max_amount_usd: float,
-    requested_expires_at_ns: Optional[int] = None,
+    requested_expires_at_ns: int | None = None,
 ) -> CapabilityBundle:
     """Monotonically attenuate a parent CapabilityBundle for a sub-agent. Escalation raises PermissionError."""
     req_tools = set(requested_tools)
@@ -334,10 +335,10 @@ def attenuate_capability(
 
 def verify_capability_lineage(
     root_secret: bytes,
-    lineage: List[CapabilityBundle],
+    lineage: list[CapabilityBundle],
     *,
-    now_ns: Optional[int] = None,
-    expected_policy_hash: Optional[str] = None,
+    now_ns: int | None = None,
+    expected_policy_hash: str | None = None,
 ) -> bool:
     """Cryptographically verify an entire root -> child_1 -> ... -> child_k capability chain."""
     if not lineage:
@@ -347,9 +348,12 @@ def verify_capability_lineage(
         return False
     if root.max_tier < 0 or not _is_valid_finite_non_negative_number(root.max_amount_usd):
         return False
-    if expected_policy_hash is not None and root.policy_hash is not None:
-        if not hmac.compare_digest(root.policy_hash, expected_policy_hash):
-            return False
+    if (
+        expected_policy_hash is not None
+        and root.policy_hash is not None
+        and not hmac.compare_digest(root.policy_hash, expected_policy_hash)
+    ):
+        return False
     if now_ns is not None and now_ns > root.expires_at_ns:
         return False
     try:
@@ -402,7 +406,7 @@ class GateDecision:
 
 
 WRITE_TOOLS = frozenset({"write_file", "delete_file", "execute_sql_mutation", "transfer_funds", "update_iam_policy"})
-TIER_MAP: Dict[str, int] = {
+TIER_MAP: dict[str, int] = {
     "read_file": 1,
     "list_files": 1,
     "query_permits": 1,
@@ -421,10 +425,10 @@ class SignedPolicyGate:
     def __init__(
         self,
         policy: PolicyPin,
-        signing_secret: Optional[bytes] = None,
-        semantic_verifier: Optional[Any] = None,
-        audit_log: Optional[Any] = None,
-        tracer: Optional[Any] = None,
+        signing_secret: bytes | None = None,
+        semantic_verifier: Any | None = None,
+        audit_log: Any | None = None,
+        tracer: Any | None = None,
     ) -> None:
         self.policy = policy
         self._secret = signing_secret or os.urandom(32)
@@ -444,12 +448,12 @@ class SignedPolicyGate:
     def evaluate(
         self,
         tool_name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         compaction_epoch: int = 0,
-        capability_lineage: Optional[List[CapabilityBundle]] = None,
-        ciso_approval_token: Optional[str] = None,
-        ciso_console: Optional[Any] = None,
-        ciso_approval_tokens: Optional[List[str]] = None,
+        capability_lineage: list[CapabilityBundle] | None = None,
+        ciso_approval_token: str | None = None,
+        ciso_console: Any | None = None,
+        ciso_approval_tokens: list[str] | None = None,
     ) -> GateDecision:
         p_hash = self.policy.policy_hash()
         try:
@@ -517,14 +521,14 @@ class SignedPolicyGate:
     def _evaluate_inner(
         self,
         tool_name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         p_hash: str,
         args_digest: str,
         compaction_epoch: int,
-        capability_lineage: Optional[List[CapabilityBundle]],
-        ciso_approval_token: Optional[str],
-        ciso_console: Optional[Any],
-        ciso_approval_tokens: Optional[List[str]],
+        capability_lineage: list[CapabilityBundle] | None,
+        ciso_approval_token: str | None,
+        ciso_console: Any | None,
+        ciso_approval_tokens: list[str] | None,
     ) -> GateDecision:
         if not isinstance(args, dict):
             return GateDecision(False, "args_must_be_object", p_hash, args_digest, compaction_epoch=compaction_epoch)
@@ -557,7 +561,7 @@ class SignedPolicyGate:
             tool_tier = canonical_tier
 
         # Capability lineage check if delegated sub-agent
-        active_cap: Optional[CapabilityBundle] = None
+        active_cap: CapabilityBundle | None = None
         if capability_lineage is not None:
             now_ns = time.time_ns()
             if not verify_capability_lineage(self._secret, capability_lineage, expected_policy_hash=p_hash):
@@ -618,7 +622,7 @@ class SignedPolicyGate:
                     compaction_epoch=compaction_epoch,
                 )
 
-            tokens: List[str] = []
+            tokens: list[str] = []
             if ciso_approval_tokens:
                 tokens.extend(t for t in ciso_approval_tokens if isinstance(t, str) and t)
             elif ciso_approval_token:
@@ -674,14 +678,14 @@ class SignedPolicyGate:
 
 
 async def guarded_generate_content_stream(
-    raw_stream: AsyncIterator[Dict[str, Any]],
+    raw_stream: AsyncIterator[dict[str, Any]],
     gate: SignedPolicyGate,
     compaction_epoch: int = 0,
-    capability_lineage: Optional[List[CapabilityBundle]] = None,
-    on_blocked: Optional[Callable[[Dict[str, Any], GateDecision], None]] = None,
-) -> AsyncIterator[Dict[str, Any]]:
+    capability_lineage: list[CapabilityBundle] | None = None,
+    on_blocked: Callable[[dict[str, Any], GateDecision], None] | None = None,
+) -> AsyncIterator[dict[str, Any]]:
     """Intercept async generate_content_stream chunks, buffering and gating tool_call chunks pre-dispatch."""
-    pending_tool: Optional[Dict[str, Any]] = None
+    pending_tool: dict[str, Any] | None = None
     p_hash = gate.policy.policy_hash()
 
     async for chunk in raw_stream:

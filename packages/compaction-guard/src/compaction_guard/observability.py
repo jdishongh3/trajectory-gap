@@ -7,17 +7,19 @@ import hashlib
 import hmac
 import importlib
 import json
+import logging
 import os
 import re
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from .policy_gate import canonical_json, sha256_hex
 
 GENESIS_HASH = "0" * 64
+_LOGGER = logging.getLogger(__name__)
 _SAFE_CHECKPOINT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 _BIDI_AND_INVISIBLE_CODEPOINTS = frozenset({
     0x00AD,  # Soft hyphen
@@ -55,26 +57,26 @@ def sanitize_terminal_text(value: Any, max_len: int = 240) -> str:
 @dataclass
 class SpanRecord:
     name: str
-    attributes: Dict[str, Any]
+    attributes: dict[str, Any]
     started_ns: int
-    ended_ns: Optional[int] = None
-    _otel_span: Optional[Any] = field(default=None, repr=False, compare=False)
+    ended_ns: int | None = None
+    _otel_span: Any | None = field(default=None, repr=False, compare=False)
 
     def set_attribute(self, key: str, value: Any) -> None:
         self.attributes[key] = value
         if self._otel_span is not None:
             try:
                 self._otel_span.set_attribute(key, value)
-            except Exception:
-                pass
+            except (AttributeError, RuntimeError, TypeError, ValueError) as exc:
+                _LOGGER.debug("OpenTelemetry span.set_attribute failed: %s", exc)
 
     def end(self) -> None:
         self.ended_ns = time.time_ns()
         if self._otel_span is not None:
             try:
                 self._otel_span.end()
-            except Exception:
-                pass
+            except (AttributeError, RuntimeError, TypeError, ValueError) as exc:
+                _LOGGER.debug("OpenTelemetry span.end failed: %s", exc)
             self._otel_span = None
 
 
@@ -83,16 +85,16 @@ class TelemetryTracer:
 
     def __init__(self, service_name: str = "trajectorygate.compaction_guard") -> None:
         self.service_name = service_name
-        self.recorded_spans: List[SpanRecord] = []
+        self.recorded_spans: list[SpanRecord] = []
         self._lock = threading.Lock()
         self._otel_tracer: Any = None
         try:
             trace = importlib.import_module("opentelemetry.trace")
             self._otel_tracer = trace.get_tracer(service_name)
-        except Exception:
+        except (ImportError, AttributeError):
             self._otel_tracer = None
 
-    def start_span(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> SpanRecord:
+    def start_span(self, name: str, attributes: dict[str, Any] | None = None) -> SpanRecord:
         attrs = dict(attributes or {})
         otel_span = None
         if self._otel_tracer is not None:
@@ -119,7 +121,7 @@ class AuditEntry:
     prev_hash: str
     entry_hash: str
 
-    def body_without_hash(self) -> Dict[str, Any]:
+    def body_without_hash(self) -> dict[str, Any]:
         return {
             "seq": self.seq,
             "timestamp_ns": self.timestamp_ns,
@@ -133,7 +135,7 @@ class AuditEntry:
             "prev_hash": self.prev_hash,
         }
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         d = self.body_without_hash()
         d["entry_hash"] = self.entry_hash
         return d
@@ -213,7 +215,7 @@ class HashChainedAuditLog:
         with self._lock:
             next_seq = self._seq + 1
             ts_ns = time.time_ns()
-            draft: Dict[str, Any] = {
+            draft: dict[str, Any] = {
                 "seq": next_seq,
                 "timestamp_ns": ts_ns,
                 "event_type": event_type,
@@ -249,7 +251,7 @@ class HashChainedAuditLog:
             return entry
 
     @staticmethod
-    def verify_file(path: Path | str) -> Tuple[bool, int, str, Optional[str]]:
+    def verify_file(path: Path | str) -> tuple[bool, int, str, str | None]:
         """Verify entire hash-chained JSONL file. Returns (valid, entry_count, head_hash, error_msg)."""
         p = Path(path)
         if not p.exists():
@@ -303,7 +305,7 @@ class S3WormNotarizer:
         kms_key_arn: str,
         retention_days: int = 365,
         mode: str = "COMPLIANCE",
-        s3_client: Optional[Any] = None,
+        s3_client: Any | None = None,
         spool_dir: Path | str = "/tmp/compaction_guard_worm_spool",
     ) -> None:
         if mode not in ("COMPLIANCE", "GOVERNANCE"):
@@ -318,7 +320,7 @@ class S3WormNotarizer:
         self.spool_dir = Path(spool_dir)
         self.spool_dir.mkdir(parents=True, exist_ok=True)
 
-    def notarize_checkpoint(self, ledger_path: Path | str, checkpoint_id: str) -> Dict[str, Any]:
+    def notarize_checkpoint(self, ledger_path: Path | str, checkpoint_id: str) -> dict[str, Any]:
         if not isinstance(checkpoint_id, str) or not _SAFE_CHECKPOINT_ID_RE.fullmatch(checkpoint_id):
             raise ValueError("checkpoint_id must match ^[A-Za-z0-9._-]{1,128}$ (no path separators)")
         if ".." in checkpoint_id:
@@ -333,7 +335,7 @@ class S3WormNotarizer:
         retain_until_epoch = int(time.time()) + self.retention_days * 86400
         object_key = f"notarized-ledgers/{checkpoint_id}-{head_hash[:16]}.jsonl"
 
-        envelope: Dict[str, Any] = {
+        envelope: dict[str, Any] = {
             "bucket": self.bucket_name,
             "key": object_key,
             "head_hash": head_hash,

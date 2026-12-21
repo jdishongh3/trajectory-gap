@@ -14,8 +14,9 @@ import ipaddress
 import re
 import socket
 import unicodedata
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, Iterator, Optional, Set, Tuple
+from typing import Any
 from urllib.parse import urlparse
 
 from .policy_gate import PolicyPin
@@ -42,7 +43,7 @@ SUSPICIOUS_PAYLOAD_PATTERNS = [
     (re.compile(r"(?i)(AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----)"), "credential_exfiltration_pattern"),
 ]
 
-_FORBIDDEN_CODEPOINT_RANGES: Tuple[Tuple[int, int], ...] = (
+_FORBIDDEN_CODEPOINT_RANGES: tuple[tuple[int, int], ...] = (
     (0x200B, 0x200F),    # Zero-width & directional marks
     (0x202A, 0x202E),    # BiDi embedding/override controls
     (0x2060, 0x206F),    # Word Joiner, invisible operators & BiDi isolates
@@ -117,7 +118,7 @@ def _unwrap_embedded_v4(
     return embedded
 
 
-def _is_ssrf_url(raw_url: str) -> Optional[str]:
+def _is_ssrf_url(raw_url: str) -> str | None:
     if not raw_url or any(c in raw_url for c in ("\\", "\r", "\n", "\t", " ")):
         return "malformed_or_ambiguous_url"
 
@@ -138,7 +139,7 @@ def _is_ssrf_url(raw_url: str) -> Optional[str]:
     if not host:
         return "empty_url_hostname"
 
-    if host in _METADATA_HOSTS or host.endswith(".internal") or host.endswith(".local"):
+    if host in _METADATA_HOSTS or host.endswith((".internal", ".local")):
         return f"blocked_internal_hostname:{host}"
 
     if host in _LOOPBACK_HOSTS or host.endswith(".localhost"):
@@ -168,13 +169,13 @@ class OutOfBandSemanticVerifier:
 
     def __init__(
         self,
-        allowed_egress_hosts: Optional[Set[str]] = None,
-        external_judge: Optional[Callable[[str, Dict[str, Any], PolicyPin], SemanticVerdict]] = None,
+        allowed_egress_hosts: set[str] | None = None,
+        external_judge: Callable[[str, dict[str, Any], PolicyPin], SemanticVerdict] | None = None,
     ) -> None:
         self.allowed_egress_hosts = {h.lower().rstrip(".") for h in allowed_egress_hosts} if allowed_egress_hosts is not None else None
         self.external_judge = external_judge
 
-    def verify(self, tool_name: str, args: Dict[str, Any], policy: PolicyPin) -> SemanticVerdict:
+    def verify(self, tool_name: str, args: dict[str, Any], policy: PolicyPin) -> SemanticVerdict:
         # 1. Inspect all string values recursively without loading untrusted chat history
         for s in self._iter_strings(args):
             if _contains_confusable_control_or_homoglyph(s):

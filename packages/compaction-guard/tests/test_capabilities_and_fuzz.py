@@ -27,7 +27,8 @@ except ImportError:
     mark_fuzz = _noop_mark
 
 try:
-    from hypothesis import settings, strategies as st
+    from hypothesis import settings
+    from hypothesis import strategies as st
     from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test
 
     HAS_HYPOTHESIS = True

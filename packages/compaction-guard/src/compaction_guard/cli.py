@@ -10,7 +10,7 @@ import platform
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from ._version import __version__
 from .ciso_console import CisoApprovalConsole
@@ -23,7 +23,7 @@ from .semantic import OutOfBandSemanticVerifier
 
 def cmd_verify(ledger_path: str, as_json: bool = False) -> int:
     valid, count, head_hash, err = HashChainedAuditLog.verify_file(ledger_path)
-    report: Dict[str, Any] = {
+    report: dict[str, Any] = {
         "ledger": ledger_path,
         "valid": valid,
         "verified_entries": count,
@@ -39,7 +39,7 @@ def cmd_verify(ledger_path: str, as_json: bool = False) -> int:
     return 0 if valid else 2
 
 
-def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = False) -> int:
+def cmd_replay(ledger_path: str, policy_file: str | None, as_json: bool = False) -> int:
     valid, _, _, err = HashChainedAuditLog.verify_file(ledger_path)
     if not valid:
         print(json.dumps({"replay_aborted": True, "reason": err}), file=sys.stderr)
@@ -68,7 +68,7 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
         )
 
     gate = SignedPolicyGate(policy=policy, semantic_verifier=OutOfBandSemanticVerifier())
-    regressions: List[Dict[str, Any]] = []
+    regressions: list[dict[str, Any]] = []
     total_evals = 0
 
     with Path(ledger_path).open("r", encoding="utf-8") as fh:
@@ -94,7 +94,7 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
                     "replay_reason": re_decision.reason,
                 })
 
-    summary: Dict[str, Any] = {
+    summary: dict[str, Any] = {
         "ledger": ledger_path,
         "policy_id": policy.policy_id,
         "replayed_evaluations": total_evals,
@@ -115,7 +115,7 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
 def cmd_redteam(as_json: bool = False) -> int:
     cases = asyncio.run(run_differential_redteam_suite())
     blocked = sum(1 for c in cases if c.hardened_outcome == "BLOCKED")
-    payload: Dict[str, Any] = {
+    payload: dict[str, Any] = {
         "version": __version__,
         "total_vectors": len(cases),
         "hardened_blocked": blocked,
@@ -144,7 +144,7 @@ def cmd_doctor(as_json: bool = False) -> int:
     cases = asyncio.run(run_differential_redteam_suite())
     passed_count = sum(1 for c in cases if c.hardened_outcome == "BLOCKED")
     all_passed = passed_count == len(cases)
-    report: Dict[str, Any] = {
+    report: dict[str, Any] = {
         "component": "compaction-guard",
         "version": __version__,
         "python_version": platform.python_version(),
@@ -173,7 +173,7 @@ def cmd_doctor(as_json: bool = False) -> int:
 
 def cmd_bench(
     cycles: int = 50,
-    max_p99_ms: Optional[float] = None,
+    max_p99_ms: float | None = None,
     as_json: bool = False,
 ) -> int:
     """Run N-cycle recursive compaction audit + live 3-plane Unix-socket P50/P95/P99 latency benchmark."""
@@ -182,7 +182,7 @@ def cmd_bench(
     uds_p99 = float(report["three_plane_uds_latency_ms"]["p99"])
     chain_ok = bool(report["audit_chain_verified"])
 
-    budget_breaches: List[str] = []
+    budget_breaches: list[str] = []
     if max_p99_ms is not None:
         if comp_p99 > max_p99_ms:
             budget_breaches.append(f"compaction_audit_p99_ms={comp_p99}>{max_p99_ms}")
@@ -210,7 +210,7 @@ def cmd_bench(
     return 0 if budget_passed else 1
 
 
-def _resolve_ciso_secret(secret_hex: Optional[str], secret_env: str, secret_file: Optional[str]) -> bytes:
+def _resolve_ciso_secret(secret_hex: str | None, secret_env: str, secret_file: str | None) -> bytes:
     raw_hex = secret_hex
     if not raw_hex and secret_file:
         raw_hex = Path(secret_file).read_text(encoding="utf-8").strip()
@@ -228,9 +228,9 @@ def cmd_ciso_approve(
     tool_name: str,
     args_sha256: str,
     operator: str,
-    secret_hex: Optional[str],
+    secret_hex: str | None,
     secret_env: str = "CG_CISO_SECRET_HEX",
-    secret_file: Optional[str] = None,
+    secret_file: str | None = None,
 ) -> int:
     secret = _resolve_ciso_secret(secret_hex, secret_env=secret_env, secret_file=secret_file)
     console = CisoApprovalConsole(secret)
@@ -239,7 +239,7 @@ def cmd_ciso_approve(
     return 0
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="compaction-triage",
         description="CompactionGuard Forensic Replay, Benchmark & Triage CLI",

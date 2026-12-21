@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import secrets
@@ -272,7 +271,7 @@ def _percentile_ms(samples_ns: list[int], pct: float) -> float:
     if not samples_ns:
         return 0.0
     ordered = sorted(samples_ns)
-    idx = min(len(ordered) - 1, int(round((pct / 100.0) * (len(ordered) - 1))))
+    idx = min(len(ordered) - 1, round((pct / 100.0) * (len(ordered) - 1)))
     return round(ordered[idx] / 1_000_000.0, 4)
 
 

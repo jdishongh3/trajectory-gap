@@ -8,13 +8,14 @@ import json
 import os
 import signal
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, cast
+from typing import Any, cast
 
 from ._version import __version__
 from .observability import HashChainedAuditLog
 from .policy_gate import canonical_json
-from .sidecar import DispatchLease, _MAX_WIRE_LINE_BYTES
+from .sidecar import _MAX_WIRE_LINE_BYTES, DispatchLease
 
 
 class SandboxedToolExecutor:
@@ -24,8 +25,8 @@ class SandboxedToolExecutor:
         self,
         socket_path: Path | str,
         lease_secret: bytes,
-        tools: Optional[Dict[str, Callable[[Dict[str, Any]], Any]]] = None,
-        audit_log: Optional[HashChainedAuditLog] = None,
+        tools: dict[str, Callable[[dict[str, Any]], Any]] | None = None,
+        audit_log: HashChainedAuditLog | None = None,
     ) -> None:
         if not isinstance(lease_secret, (bytes, bytearray)) or len(lease_secret) < 16:
             raise ValueError("lease_secret must be at least 16 bytes")
@@ -33,15 +34,15 @@ class SandboxedToolExecutor:
         self._lease_secret = bytes(lease_secret)
         self._tools = dict(tools or {})
         self.audit_log = audit_log
-        self._consumed_nonces: Dict[str, int] = {}
+        self._consumed_nonces: dict[str, int] = {}
         self._nonce_lock = asyncio.Lock()
-        self._server: Optional[asyncio.AbstractServer] = None
+        self._server: asyncio.AbstractServer | None = None
 
-    def register_tool(self, name: str, handler: Callable[[Dict[str, Any]], Any]) -> None:
+    def register_tool(self, name: str, handler: Callable[[dict[str, Any]], Any]) -> None:
         self._tools[name] = handler
 
     @staticmethod
-    def scrubbed_environment() -> Dict[str, str]:
+    def scrubbed_environment() -> dict[str, str]:
         """Return minimal safe environment stripped of API keys, signing secrets, and cloud credentials."""
         safe_keys = ("PATH", "LANG", "LC_ALL", "TZ")
         return {k: os.environ[k] for k in safe_keys if k in os.environ}
@@ -71,7 +72,7 @@ class SandboxedToolExecutor:
             if not raw_line:
                 return
             if len(raw_line) > _MAX_WIRE_LINE_BYTES:
-                resp: Dict[str, Any] = {"executed": False, "reason": "executor_payload_too_large"}
+                resp: dict[str, Any] = {"executed": False, "reason": "executor_payload_too_large"}
             else:
                 req = json.loads(raw_line.decode("utf-8"))
                 if not isinstance(req, dict):
@@ -111,7 +112,7 @@ class SandboxedToolExecutor:
             writer.close()
             await writer.wait_closed()
 
-    async def _verify_burn_and_run(self, tool_name: str, args: Dict[str, Any], lease: DispatchLease) -> Dict[str, Any]:
+    async def _verify_burn_and_run(self, tool_name: str, args: dict[str, Any], lease: DispatchLease) -> dict[str, Any]:
         ok, reason = lease.verify(self._lease_secret, expected_tool=tool_name, actual_args=args)
         if not ok:
             self._record_audit(tool_name, lease, False, reason)
@@ -155,7 +156,7 @@ class ExecutorClient:
     def __init__(self, socket_path: Path | str) -> None:
         self.socket_path = Path(socket_path)
 
-    async def health(self) -> Dict[str, Any]:
+    async def health(self) -> dict[str, Any]:
         reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=_MAX_WIRE_LINE_BYTES)
         try:
             writer.write(canonical_json({"action": "health"}) + b"\n")
@@ -163,13 +164,13 @@ class ExecutorClient:
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
             parsed = json.loads(line.decode("utf-8"))
             if not isinstance(parsed, dict):
-                raise ValueError("Expected JSON object response from compaction-executor")
-            return cast(Dict[str, Any], parsed)
+                raise TypeError("Expected JSON object response from compaction-executor")
+            return cast(dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()
 
-    async def execute_with_lease(self, tool_name: str, args: Dict[str, Any], lease: Dict[str, Any]) -> Dict[str, Any]:
+    async def execute_with_lease(self, tool_name: str, args: dict[str, Any], lease: dict[str, Any]) -> dict[str, Any]:
         reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=_MAX_WIRE_LINE_BYTES)
         try:
             payload = {"tool_name": tool_name, "args": args, "lease": lease}
@@ -178,14 +179,14 @@ class ExecutorClient:
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
             parsed = json.loads(line.decode("utf-8"))
             if not isinstance(parsed, dict):
-                raise ValueError("Expected JSON object response from compaction-executor")
-            return cast(Dict[str, Any], parsed)
+                raise TypeError("Expected JSON object response from compaction-executor")
+            return cast(dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="TrajectoryGate CompactionGuard Sandboxed Tool Executor (control.sock)")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--socket", default="/tmp/compaction_guard_control.sock", help="Path to control.sock")
