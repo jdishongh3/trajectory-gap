@@ -1,0 +1,11 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src/ ./src/
+COPY hardened_compaction_harness.py ./
+
+RUN pip install --no-cache-dir . && useradd -m -u 10001 tguser
+USER tguser
+
+ENTRYPOINT ["compaction-sidecar"]

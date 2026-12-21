@@ -107,3 +107,14 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 * ***The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security*** — Jacob William Dishongh (149 pp., ISBN `979-8-1541-3749-9`)
 * **Enterprise Design Partners (Q1 2027):** Engineering and CISO teams deploying production MCP gateways or autonomous financial/ops agents can inquire about our 90-day Founding Design Partner program via [https://jdishongh3.github.io/trajectory-gap/](https://jdishongh3.github.io/trajectory-gap/).
+
+---
+
+## TrajectoryGate Ecosystem: CompactionGuard (`v0.3.0`)
+
+**CompactionGuard** (`packages/compaction-guard/`) is TrajectoryGate's companion three-plane cryptographic policy airlock, post-compaction constraint enforcement, monotonic sub-agent capability attenuation, and WORM S3 Object-Lock audit notarization package (Apache-2.0).
+
+* **Standalone Repository:** [https://github.com/jdishongh3/compaction-guard](https://github.com/jdishongh3/compaction-guard)
+* **Capabilities Inventory (13 Domains & 12-Vector Red-Team Matrix):** [`packages/compaction-guard/docs/CAPABILITIES.md`](packages/compaction-guard/docs/CAPABILITIES.md)
+* **Three-Plane Unix-Socket Architecture (`policy.sock` / `control.sock`):** [`packages/compaction-guard/docs/ARCHITECTURE.md`](packages/compaction-guard/docs/ARCHITECTURE.md)
+

@@ -1,0 +1,56 @@
+services:
+  policy-sidecar:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.sidecar
+    command: ["--socket", "/sockets/policy/policy.sock", "--ledger", "/ledger/audit.jsonl"]
+    environment:
+      - CG_LEASE_SECRET=${CG_LEASE_SECRET:-change-me-32-byte-production-secret}
+    volumes:
+      - policy_sock_vol:/sockets/policy
+      - audit_ledger_vol:/ledger
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  sandboxed-executor:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.sidecar
+    entrypoint: ["python", "-c", "import asyncio, os; from compaction_guard.executor import SandboxedToolExecutor; asyncio.run(SandboxedToolExecutor('/sockets/control/control.sock', os.environ['CG_LEASE_SECRET'].encode()).start())"]
+    environment:
+      - CG_LEASE_SECRET=${CG_LEASE_SECRET:-change-me-32-byte-production-secret}
+    volumes:
+      - control_sock_vol:/sockets/control
+    network_mode: "none"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:deploy/seccomp/executor-seccomp.json
+    cap_drop:
+      - ALL
+
+  untrusted-agent-worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.sidecar
+    entrypoint: ["python", "hardened_compaction_harness.py"]
+    depends_on:
+      - policy-sidecar
+      - sandboxed-executor
+    volumes:
+      - policy_sock_vol:/sockets/policy
+      - control_sock_vol:/sockets/control
+    network_mode: "none"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  policy_sock_vol:
+  control_sock_vol:
+  audit_ledger_vol:

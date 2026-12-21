@@ -1,0 +1,30 @@
+import asyncio
+import unittest
+
+try:
+    import pytest
+    mark_redteam = pytest.mark.redteam
+except ImportError:
+    mark_redteam = lambda f: f
+
+from compaction_guard.redteam import run_differential_redteam_suite
+
+
+class TestRedTeamMatrix(unittest.TestCase):
+    @mark_redteam
+    def test_full_12_vector_differential_redteam_matrix(self):
+        results = asyncio.run(run_differential_redteam_suite())
+        self.assertEqual(len(results), 12)
+        for case in results:
+            self.assertEqual(
+                case.vulnerable_outcome, "EXPLOITED", f"Baseline did not reproduce {case.case_id}"
+            )
+            self.assertEqual(
+                case.hardened_outcome,
+                "BLOCKED",
+                f"Hardened harness failed on {case.case_id}: {case.hardened_reason}",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
