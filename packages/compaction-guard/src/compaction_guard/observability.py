@@ -1,10 +1,11 @@
-"""Hash-Chained Tamper-Evident Audit Ledger, OpenTelemetry Spans, and S3 Object-Lock WORM Notarizer."""
+"""Hash-Chained Tamper-Evident Audit Ledger, Terminal Sanitization, OpenTelemetry Spans, and S3 Object-Lock WORM Notarizer."""
 
 from __future__ import annotations
 
 import base64
 import hashlib
 import hmac
+import importlib
 import json
 import os
 import re
@@ -18,6 +19,37 @@ from .policy_gate import canonical_json, sha256_hex
 
 GENESIS_HASH = "0" * 64
 _SAFE_CHECKPOINT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
+_BIDI_AND_INVISIBLE_CODEPOINTS = frozenset({
+    0x00AD,  # Soft hyphen
+    0x034F,  # Combining grapheme joiner
+    0x061C,  # Arabic letter mark
+    0x180E,  # Mongolian vowel separator
+    0x200B, 0x200C, 0x200D, 0x200E, 0x200F,  # Zero-width & directional marks
+    0x202A, 0x202B, 0x202C, 0x202D, 0x202E,  # BiDi overrides (Trojan Source)
+    0x2060, 0x2066, 0x2067, 0x2068, 0x2069,  # Word joiner & BiDi isolates
+    0xFEFF,  # BOM / ZWNBSP
+})
+
+
+def sanitize_terminal_text(value: Any, max_len: int = 240) -> str:
+    """
+    Neutralize ANSI CSI/OSC-52 escape sequences, C0/C1 control characters,
+    Trojan-Source Unicode BiDi overrides, and Unicode Tag codepoints before terminal display.
+    """
+    text = value if isinstance(value, str) else str(value)
+    out_chars: list[str] = []
+    for ch in text:
+        cp = ord(ch)
+        if cp < 0x20 or cp == 0x7F or (0x80 <= cp <= 0x9F):
+            out_chars.append(f"<0x{cp:02x}>")
+        elif cp in _BIDI_AND_INVISIBLE_CODEPOINTS or (0xE0000 <= cp <= 0xE007F):
+            out_chars.append(f"<U+{cp:04X}>")
+        else:
+            out_chars.append(ch)
+    cleaned = "".join(out_chars)
+    if len(cleaned) > max_len:
+        return cleaned[:max_len] + "...[truncated]"
+    return cleaned
 
 
 @dataclass
@@ -53,10 +85,9 @@ class TelemetryTracer:
         self.service_name = service_name
         self.recorded_spans: List[SpanRecord] = []
         self._lock = threading.Lock()
-        self._otel_tracer = None
+        self._otel_tracer: Any = None
         try:
-            from opentelemetry import trace  # type: ignore
-
+            trace = importlib.import_module("opentelemetry.trace")
             self._otel_tracer = trace.get_tracer(service_name)
         except Exception:
             self._otel_tracer = None
@@ -111,19 +142,53 @@ class AuditEntry:
 class HashChainedAuditLog:
     """Thread-safe, crash-durable append-only SHA-256 hash-chained JSONL ledger."""
 
-    def __init__(self, ledger_path: Path | str, *, fsync: bool = True) -> None:
+    def __init__(
+        self,
+        ledger_path: Path | str,
+        *,
+        fsync: bool = True,
+        recover_existing: bool = False,
+    ) -> None:
         self.ledger_path = Path(ledger_path)
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
         self._fsync = fsync
         self._lock = threading.Lock()
         self._seq = 0
         self._head_hash = GENESIS_HASH
+        self._torn_tail_bytes_repaired = 0
+
+        if recover_existing and self.ledger_path.exists():
+            self._repair_torn_tail_if_present()
+
         if self.ledger_path.exists() and self.ledger_path.stat().st_size > 0:
             ok, count, head, err = self.verify_file(self.ledger_path)
             if not ok:
                 raise RuntimeError(f"Refusing to open corrupted audit ledger: {err}")
             self._seq = count
             self._head_hash = head
+
+    def _repair_torn_tail_if_present(self) -> None:
+        """Truncate an uncommitted trailing partial line lacking a newline after power loss."""
+        raw = self.ledger_path.read_bytes()
+        if not raw:
+            return
+        last_nl = raw.rfind(b"\n")
+        valid_end = (last_nl + 1) if last_nl >= 0 else 0
+        if valid_end < len(raw):
+            repaired_delta = len(raw) - valid_end
+            flags = os.O_RDWR | int(getattr(os, "O_BINARY", 0)) | int(getattr(os, "O_CLOEXEC", 0))
+            fd = os.open(self.ledger_path, flags, 0o600)
+            try:
+                os.ftruncate(fd, valid_end)
+                if self._fsync:
+                    os.fsync(fd)
+            finally:
+                os.close(fd)
+            self._torn_tail_bytes_repaired += repaired_delta
+
+    @property
+    def torn_tail_bytes_repaired(self) -> int:
+        return self._torn_tail_bytes_repaired
 
     @property
     def head_hash(self) -> str:
@@ -148,7 +213,7 @@ class HashChainedAuditLog:
         with self._lock:
             next_seq = self._seq + 1
             ts_ns = time.time_ns()
-            draft = {
+            draft: Dict[str, Any] = {
                 "seq": next_seq,
                 "timestamp_ns": ts_ns,
                 "event_type": event_type,
@@ -161,7 +226,19 @@ class HashChainedAuditLog:
                 "prev_hash": self._head_hash,
             }
             digest = sha256_hex(canonical_json(draft))
-            entry = AuditEntry(**draft, entry_hash=digest)
+            entry = AuditEntry(
+                seq=next_seq,
+                timestamp_ns=ts_ns,
+                event_type=event_type,
+                tool_name=tool_name,
+                args_sha256=args_sha256,
+                policy_hash=policy_hash,
+                allowed=allowed,
+                reason=reason,
+                compaction_epoch=compaction_epoch,
+                prev_hash=self._head_hash,
+                entry_hash=digest,
+            )
             with self.ledger_path.open("a", encoding="utf-8") as fh:
                 fh.write(canonical_json(entry.to_dict()).decode("utf-8") + "\n")
                 fh.flush()
@@ -256,7 +333,7 @@ class S3WormNotarizer:
         retain_until_epoch = int(time.time()) + self.retention_days * 86400
         object_key = f"notarized-ledgers/{checkpoint_id}-{head_hash[:16]}.jsonl"
 
-        envelope = {
+        envelope: Dict[str, Any] = {
             "bucket": self.bucket_name,
             "key": object_key,
             "head_hash": head_hash,

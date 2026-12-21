@@ -1,13 +1,20 @@
 import asyncio
 import unittest
+from typing import Any
+
+from compaction_guard.redteam import run_differential_redteam_suite
+
+
+def _noop_mark(fn: Any) -> Any:
+    return fn
+
 
 try:
     import pytest
+
     mark_redteam = pytest.mark.redteam
 except ImportError:
-    mark_redteam = lambda f: f
-
-from compaction_guard.redteam import run_differential_redteam_suite
+    mark_redteam = _noop_mark
 
 
 class TestRedTeamMatrix(unittest.TestCase):

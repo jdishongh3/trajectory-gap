@@ -13,7 +13,7 @@ import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 from ._version import __version__
 from .observability import HashChainedAuditLog, TelemetryTracer
@@ -83,7 +83,15 @@ class DispatchLease:
             "expires_at_ns": exp_ns,
         }
         sig = hmac.new(lease_secret, canonical_json(body), hashlib.sha256).hexdigest()
-        return cls(**body, signature=sig)
+        return cls(
+            lease_id=lease_id,
+            tool_name=tool_name,
+            args_sha256=args_sha256,
+            policy_hash=policy_hash,
+            nonce=nonce,
+            expires_at_ns=exp_ns,
+            signature=sig,
+        )
 
     def verify(self, lease_secret: bytes, expected_tool: str, actual_args: Dict[str, Any]) -> tuple[bool, str]:
         if time.time_ns() > self.expires_at_ns:
@@ -247,7 +255,10 @@ class SidecarClient:
             writer.write(canonical_json({"action": "health"}) + b"\n")
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
-            return json.loads(line.decode("utf-8"))
+            parsed = json.loads(line.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected JSON object response from compaction-sidecar")
+            return cast(Dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()
@@ -279,7 +290,10 @@ class SidecarClient:
             writer.write(canonical_json(payload) + b"\n")
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
-            return json.loads(line.decode("utf-8"))
+            parsed = json.loads(line.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected JSON object response from compaction-sidecar")
+            return cast(Dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()

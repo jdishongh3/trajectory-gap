@@ -5,14 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-
-try:
-    import pytest
-    mark_sidecar = pytest.mark.sidecar
-    mark_executor = pytest.mark.executor
-except ImportError:
-    mark_sidecar = lambda f: f
-    mark_executor = lambda f: f
+from typing import Any
 
 from compaction_guard import (
     CapabilityBundle,
@@ -29,6 +22,20 @@ from compaction_guard import (
     canonical_json,
 )
 from compaction_guard.policy_gate import sha256_hex
+
+
+def _noop_mark(fn: Any) -> Any:
+    return fn
+
+
+try:
+    import pytest
+
+    mark_sidecar = pytest.mark.sidecar
+    mark_executor = pytest.mark.executor
+except ImportError:
+    mark_sidecar = _noop_mark
+    mark_executor = _noop_mark
 
 
 class TestSidecarAndExecutor(unittest.TestCase):

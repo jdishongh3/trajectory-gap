@@ -1,0 +1,108 @@
+name: "TrajectoryGate CompactionGuard Security & Benchmark Gate"
+description: "Run CompactionGuard cryptographic self-audit doctor, 16-vector red-team matrix, 50-cycle compaction + 3-plane UDS benchmark, forensic ledger verify, or full pytest suite in CI."
+author: "Jacob William Dishongh"
+branding:
+  icon: "shield"
+  color: "purple"
+
+inputs:
+  mode:
+    description: "Execution mode: 'doctor', 'redteam', 'bench', 'verify', or 'pytest'."
+    required: false
+    default: "doctor"
+  ledger-path:
+    description: "Path to JSONL hash-chained audit ledger (required when mode == 'verify')."
+    required: false
+    default: ""
+  cycles:
+    description: "Number of recursive compaction + 3-plane UDS cycles when mode == 'bench'."
+    required: false
+    default: "50"
+  max-p99-ms:
+    description: "Optional P99 latency budget in milliseconds when mode == 'bench' (blank disables threshold)."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to provision for the isolated CompactionGuard environment."
+    required: false
+    default: "3.12"
+
+outputs:
+  passed:
+    description: "Whether the requested CompactionGuard gate succeeded ('true' or 'false')."
+    value: ${{ steps.gate.outputs.passed }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install CompactionGuard into isolated virtual environment
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        VENV_DIR="${RUNNER_TEMP}/cg-action-venv"
+        python -m venv "${VENV_DIR}"
+        "${VENV_DIR}/bin/pip" install --upgrade pip
+        if [[ "${INPUT_MODE}" == "pytest" ]]; then
+          "${VENV_DIR}/bin/pip" install "${ACTION_PATH}[dev]"
+        else
+          "${VENV_DIR}/bin/pip" install "${ACTION_PATH}"
+        fi
+
+    - name: Execute CompactionGuard CI Gate
+      id: gate
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_LEDGER_PATH: ${{ inputs.ledger-path }}
+        INPUT_CYCLES: ${{ inputs.cycles }}
+        INPUT_MAX_P99_MS: ${{ inputs.max-p99-ms }}
+      run: |
+        set -euo pipefail
+        VENV_BIN="${RUNNER_TEMP}/cg-action-venv/bin"
+        RC=0
+
+        case "${INPUT_MODE}" in
+          doctor)
+            "${VENV_BIN}/compaction-triage" doctor --json || RC=$?
+            ;;
+          redteam)
+            "${VENV_BIN}/compaction-triage" redteam --json || RC=$?
+            ;;
+          bench)
+            BENCH_ARGS=(bench --cycles "${INPUT_CYCLES}" --json)
+            if [[ -n "${INPUT_MAX_P99_MS}" ]]; then
+              BENCH_ARGS+=(--max-p99-ms "${INPUT_MAX_P99_MS}")
+            fi
+            "${VENV_BIN}/compaction-triage" "${BENCH_ARGS[@]}" || RC=$?
+            ;;
+          verify)
+            if [[ -z "${INPUT_LEDGER_PATH}" ]]; then
+              echo "::error::ledger-path input is required when mode is 'verify'"
+              RC=2
+            else
+              "${VENV_BIN}/compaction-triage" verify "${INPUT_LEDGER_PATH}" --json || RC=$?
+            fi
+            ;;
+          pytest)
+            "${VENV_BIN}/pytest" -m "redteam or sidecar or executor or forensic or compaction" -v || RC=$?
+            ;;
+          *)
+            echo "::error::Unsupported CompactionGuard action mode: ${INPUT_MODE}"
+            RC=1
+            ;;
+        esac
+
+        if [[ "${RC}" -eq 0 ]]; then
+          echo "passed=true" >> "${GITHUB_OUTPUT}"
+        else
+          echo "passed=false" >> "${GITHUB_OUTPUT}"
+        fi
+        exit "${RC}"

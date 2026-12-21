@@ -653,7 +653,7 @@ class SignedPolicyGate:
                 if not quorum_ok:
                     return GateDecision(
                         False,
-                        quorum_reason,
+                        str(quorum_reason),
                         p_hash,
                         args_digest,
                         requires_ciso_quorum=True,
@@ -713,7 +713,7 @@ async def guarded_generate_content_stream(
             else:
                 if pending_tool is None:
                     raise RuntimeError("Malformed stream: tool_call_end without tool_call_delta")
-                tool_name = pending_tool["name"]
+                tool_name = str(pending_tool["name"])
                 tampered = bool(pending_tool["tampered"])
                 raw_json = "".join(pending_tool["args_fragments"])
                 pending_tool = None

@@ -2,12 +2,7 @@ import asyncio
 import math
 import secrets
 import unittest
-
-try:
-    import pytest
-    mark_fuzz = pytest.mark.fuzz
-except ImportError:
-    mark_fuzz = lambda f: f
+from typing import Any
 
 from compaction_guard.policy_gate import (
     CapabilityBundle,
@@ -19,9 +14,22 @@ from compaction_guard.policy_gate import (
     verify_capability_lineage,
 )
 
+
+def _noop_mark(fn: Any) -> Any:
+    return fn
+
+
 try:
-    from hypothesis import given, settings, strategies as st
-    from hypothesis.stateful import RuleBasedStateMachine, rule, invariant, run_state_machine_as_test
+    import pytest
+
+    mark_fuzz = pytest.mark.fuzz
+except ImportError:
+    mark_fuzz = _noop_mark
+
+try:
+    from hypothesis import settings, strategies as st
+    from hypothesis.stateful import RuleBasedStateMachine, invariant, rule, run_state_machine_as_test
+
     HAS_HYPOTHESIS = True
 except ImportError:
     HAS_HYPOTHESIS = False

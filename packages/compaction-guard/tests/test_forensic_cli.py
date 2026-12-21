@@ -6,18 +6,25 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
-
-try:
-    import pytest
-    mark_forensic = pytest.mark.forensic
-except ImportError:
-    mark_forensic = lambda f: f
+from typing import Any
 
 from compaction_guard import __version__
 from compaction_guard.cli import main as cli_main
 from compaction_guard.executor import main as executor_main
 from compaction_guard.observability import HashChainedAuditLog, S3WormNotarizer
 from compaction_guard.sidecar import main as sidecar_main
+
+
+def _noop_mark(fn: Any) -> Any:
+    return fn
+
+
+try:
+    import pytest
+
+    mark_forensic = pytest.mark.forensic
+except ImportError:
+    mark_forensic = _noop_mark
 
 PKG_ROOT = Path(__file__).resolve().parent.parent
 

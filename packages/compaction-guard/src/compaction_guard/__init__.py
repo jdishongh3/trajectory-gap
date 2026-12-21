@@ -2,6 +2,14 @@
 
 from ._version import __version__
 from .ciso_console import CisoApprovalConsole, QuarantinedAction, Tier3QuarantineQueue
+from .compaction import (
+    CompactionDiffReport,
+    CompactionWindowAuditor,
+    IncrementalTaintCache,
+    TaintCacheStats,
+    extract_security_indicators,
+    run_compaction_benchmark,
+)
 from .executor import ExecutorClient, SandboxedToolExecutor
 from .observability import (
     AuditEntry,
@@ -9,6 +17,7 @@ from .observability import (
     S3WormNotarizer,
     SpanRecord,
     TelemetryTracer,
+    sanitize_terminal_text,
 )
 from .policy_gate import (
     CapabilityBundle,
@@ -36,11 +45,18 @@ __all__ = [
     "guarded_generate_content_stream",
     "normalize_virtual_path",
     "verify_capability_lineage",
+    "CompactionDiffReport",
+    "CompactionWindowAuditor",
+    "IncrementalTaintCache",
+    "TaintCacheStats",
+    "extract_security_indicators",
+    "run_compaction_benchmark",
     "AuditEntry",
     "HashChainedAuditLog",
     "S3WormNotarizer",
     "SpanRecord",
     "TelemetryTracer",
+    "sanitize_terminal_text",
     "OutOfBandSemanticVerifier",
     "SemanticVerdict",
     "CompactionSidecarDaemon",

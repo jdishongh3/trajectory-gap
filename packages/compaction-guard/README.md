@@ -11,8 +11,9 @@
 
 Built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)) to **Milestone `v1.0.0` GA (Production/Stable)** parity with [`trajectory-gap`](https://github.com/jdishongh3/trajectory-gap), **CompactionGuard** hardens autonomous and long-running LLM harnesses against **compaction constraint amnesia**, **indirect prompt injection**, **sub-agent privilege escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, and **TOCTOU tool-argument tampering**.
 
-- **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 13-domain capabilities inventory and **16-vector** red-team mitigation matrix.
+- **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 15-domain capabilities inventory and **16-vector** red-team mitigation matrix.
 - **System Architecture:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the three-plane Unix-socket (`policy.sock` / `control.sock`) specification.
+- **Incident Response Runbook:** See [`docs/INCIDENT_RESPONSE_RUNBOOK.md`](docs/INCIDENT_RESPONSE_RUNBOOK.md) for offline WORM S3 forensics, torn-tail crash recovery, containment, and KMS break-glass SOPs.
 - **Security Policy:** See [`SECURITY.md`](SECURITY.md) for covered security boundaries and responsible disclosure.
 - **Changelog:** See [`CHANGELOG.md`](CHANGELOG.md) for `v1.0.0` GA hardening and release history.
 
@@ -36,6 +37,28 @@ python hardened_compaction_harness.py
 
 # 4. Run the 16-vector differential red-team CLI scorecard
 compaction-triage redteam
+
+# 5. Run the 50-cycle compaction & 3-plane Unix-socket P50/P95/P99 benchmark
+compaction-triage bench --cycles 50 --json
+
+# 6. Run static lint & strict type verification
+ruff check src tests && mypy --strict src
+```
+
+### Add CompactionGuard to Any GitHub Actions Workflow (`action.yml`)
+
+```yaml
+- name: Run CompactionGuard Cryptographic Doctor
+  uses: jdishongh3/compaction-guard@main
+  with:
+    mode: "doctor"
+
+- name: Enforce 50-Cycle Compaction & 3-Plane UDS P99 Budget
+  uses: jdishongh3/compaction-guard@main
+  with:
+    mode: "bench"
+    cycles: "50"
+    max-p99-ms: "25.0"
 ```
 
 ---
@@ -44,24 +67,27 @@ compaction-triage redteam
 
 ```text
 compaction-guard/
-├── pyproject.toml                       # PEP 621 / PEP 639 v1.0.0 GA package & CLI entrypoints
+├── pyproject.toml                       # PEP 621 / PEP 639 v1.0.0 GA package, Ruff & Mypy strict config
+├── action.yml                           # Reusable injection-safe composite GitHub Action
 ├── CHANGELOG.md                         # Release history & v1.0.0 GA security hardening log
 ├── hardened_compaction_harness.py       # End-to-end streaming + 3-plane Unix-socket demo
 ├── docker-compose.sidecar.yml           # Isolated 3-container airlock topology (v1.0.0)
 ├── docs/
-│   ├── CAPABILITIES.md                  # Executive & technical 13-domain / 16-vector matrix
-│   └── ARCHITECTURE.md                  # Three-plane cryptographic design specification
+│   ├── CAPABILITIES.md                  # Executive & technical 15-domain / 16-vector matrix
+│   ├── ARCHITECTURE.md                  # Three-plane cryptographic design specification
+│   └── INCIDENT_RESPONSE_RUNBOOK.md     # Offline WORM triage, torn-tail recovery & KMS break-glass SOPs
 ├── src/compaction_guard/
 │   ├── _version.py                      # Single-source version ("1.0.0")
 │   ├── py.typed                         # PEP 561 typed package marker
 │   ├── policy_gate.py                   # PolicyPin, SignedPolicyGate, CapabilityBundle, stream gate
+│   ├── compaction.py                    # O(1) IncrementalTaintCache, CompactionWindowAuditor & benchmark
 │   ├── semantic.py                      # Out-of-band zero-history semantic, Unicode & SSRF verifier
 │   ├── sidecar.py                       # Unix-socket policy sidecar daemon (compaction-sidecar)
 │   ├── executor.py                      # Sandboxed tool executor daemon (compaction-executor)
-│   ├── observability.py                 # Thread-safe fsync HashChainedAuditLog, OTel, S3WormNotarizer
+│   ├── observability.py                 # Thread-safe fsync HashChainedAuditLog + torn-tail recovery, sanitize_terminal_text, OTel, S3WormNotarizer
 │   ├── ciso_console.py                  # Single-use Tier-3 quarantine & k-of-n SoD CISO console
 │   ├── redteam.py                       # 16-vector vulnerable-vs-hardened differential harness
-│   └── cli.py                           # Forensic verify/replay/doctor/redteam CLI (compaction-triage)
+│   └── cli.py                           # Forensic verify/replay/doctor/redteam/bench CLI (compaction-triage)
 ├── pipelines/
 │   └── ap_permit_airlock_pipeline.py    # Enterprise B2B permit & AP-audit airlocked pipeline
 ├── deploy/
@@ -78,7 +104,8 @@ compaction-guard/
     ├── test_redteam_matrix.py           # 16-vector adversarial regression tests
     ├── test_capabilities_and_fuzz.py    # Hypothesis property-based & stateful capability tests
     ├── test_sidecar_executor.py         # Live Unix-socket sidecar, executor, quorum & chaos tests
-    └── test_forensic_cli.py             # Forensic ledger tamper, doctor, replay & GA parity tests
+    ├── test_forensic_cli.py             # Forensic ledger tamper, doctor, replay & GA parity tests
+    └── test_compaction_and_recovery.py  # O(1) taint cache, auditor, OSC-52 sanitizer, torn-tail recovery & bench tests
 ```
 
 ---
@@ -97,6 +124,9 @@ compaction-triage replay /path/to/session_audit.jsonl --policy strict_policy.jso
 
 # Execute the 16-vector differential red-team benchmark
 compaction-triage redteam --json
+
+# Run the 50-cycle compaction audit & 3-plane Unix-socket P50/P95/P99 latency benchmark
+compaction-triage bench --cycles 50 --max-p99-ms 25.0 --json
 
 # Issue an out-of-band Tier-3 CISO co-signature reading key from env (avoids ps exposure)
 CG_CISO_SECRET_HEX=<64-hex-chars> compaction-triage ciso-approve \

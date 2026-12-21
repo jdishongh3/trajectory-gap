@@ -5,6 +5,17 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased] — Enterprise Operations, Benchmark & Static Analysis Hardening
+
+### Added
+- **Reusable Composite GitHub Action (`action.yml`):** Injection-safe composite action binding all inputs strictly via `env:` variables inside an isolated virtualenv, supporting `doctor`, `redteam`, `bench`, `verify`, and `pytest` modes with `passed` workflow output.
+- **Incident Response & WORM Forensic Runbook (`docs/INCIDENT_RESPONSE_RUNBOOK.md`):** Production SecOps SOPs covering terminal hygiene, exit-code severity matrix (`0`/`1`/`2`), offline S3 Object-Lock WORM triage, Tier-3 CISO quorum escalation, torn-tail vs. tamper differentiation, three-plane container containment, and AWS KMS break-glass recovery.
+- **`O(1)` Incremental Taint Cache, Compaction Window Auditor & 50-Cycle Benchmark (`compaction.py`, `compaction-triage bench`):** Added `IncrementalTaintCache` (eager hash-set taint indexing with retroactive de-tainting), `CompactionWindowAuditor` (strips leaked indicators from authoritative sections and restores dropped `PolicyPin` clauses), and `compaction-triage bench --cycles 50 --max-p99-ms <ms> --json` reporting P50/P95/P99 compaction and live 3-plane Unix-socket latency.
+- **Terminal Escape Sanitization & Power-Loss Torn-Tail Recovery (`observability.py`, `cli.py`):** Added `sanitize_terminal_text()` neutralizing ANSI OSC-52/CSI, C0/C1, BiDi, and Unicode Tag controls in CLI output, and `HashChainedAuditLog(..., recover_existing=True)` atomic `ftruncate`/`fsync` repair for uncommitted trailing partial JSON lines while still failing closed on committed-row tampering.
+- **Strict Static Analysis CI Gates (`pyproject.toml`, `.github/workflows/security-ci.yml`):** Added `ruff check src tests` and `mypy --strict src` across Python 3.10–3.12 CI runs plus live `action.yml` composite smoke tests.
+
+---
+
 ## [1.0.0] — 2026-12-21 (General Availability / Milestone 1.0 Parity)
 
 ### Security Hardening

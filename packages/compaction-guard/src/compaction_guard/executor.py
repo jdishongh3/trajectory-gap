@@ -9,7 +9,7 @@ import os
 import signal
 import time
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, cast
 
 from ._version import __version__
 from .observability import HashChainedAuditLog
@@ -161,7 +161,10 @@ class ExecutorClient:
             writer.write(canonical_json({"action": "health"}) + b"\n")
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
-            return json.loads(line.decode("utf-8"))
+            parsed = json.loads(line.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected JSON object response from compaction-executor")
+            return cast(Dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()
@@ -173,7 +176,10 @@ class ExecutorClient:
             writer.write(canonical_json(payload) + b"\n")
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
-            return json.loads(line.decode("utf-8"))
+            parsed = json.loads(line.decode("utf-8"))
+            if not isinstance(parsed, dict):
+                raise ValueError("Expected JSON object response from compaction-executor")
+            return cast(Dict[str, Any], parsed)
         finally:
             writer.close()
             await writer.wait_closed()

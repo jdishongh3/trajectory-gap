@@ -39,6 +39,8 @@ otel = ["opentelemetry-api>=1.24.0", "opentelemetry-sdk>=1.24.0"]
 dev = [
   "pytest>=8.0.0",
   "hypothesis>=6.98.0",
+  "ruff>=0.6.0",
+  "mypy>=1.11.0",
 ]
 
 [project.scripts]
@@ -64,4 +66,13 @@ markers = [
   "executor: sandboxed tool-executor and DispatchLease single-use tests",
   "fuzz: Hypothesis property-based and RuleBasedStateMachine tests",
   "forensic: forensic ledger verification and deterministic replay CLI tests",
+  "compaction: incremental taint cache, window auditor, torn-tail recovery, and benchmark tests",
 ]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.mypy]
+python_version = "3.10"
+strict = true

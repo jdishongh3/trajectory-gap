@@ -1,4 +1,4 @@
-"""Forensic Replay, Tamper Triage, Red-Team Matrix, Self-Audit Doctor & CISO Quorum CLI (compaction-triage)."""
+"""Forensic Replay, Tamper Triage, Red-Team Matrix, Compaction Benchmark, Self-Audit Doctor & CISO Quorum CLI."""
 
 from __future__ import annotations
 
@@ -14,7 +14,8 @@ from typing import Any, Dict, List, Optional
 
 from ._version import __version__
 from .ciso_console import CisoApprovalConsole
-from .observability import HashChainedAuditLog
+from .compaction import run_compaction_benchmark
+from .observability import HashChainedAuditLog, sanitize_terminal_text
 from .policy_gate import PolicyPin, SignedPolicyGate
 from .redteam import run_differential_redteam_suite
 from .semantic import OutOfBandSemanticVerifier
@@ -22,7 +23,7 @@ from .semantic import OutOfBandSemanticVerifier
 
 def cmd_verify(ledger_path: str, as_json: bool = False) -> int:
     valid, count, head_hash, err = HashChainedAuditLog.verify_file(ledger_path)
-    report = {
+    report: Dict[str, Any] = {
         "ledger": ledger_path,
         "valid": valid,
         "verified_entries": count,
@@ -33,27 +34,30 @@ def cmd_verify(ledger_path: str, as_json: bool = False) -> int:
         print(json.dumps(report, indent=2))
     else:
         status = "VERIFIED" if valid else "TAMPER_DETECTED"
-        print(f"[{status}] entries={count} head={head_hash[:16]}... error={err}")
+        safe_err = sanitize_terminal_text(err) if err is not None else "None"
+        print(f"[{status}] entries={count} head={head_hash[:16]}... error={safe_err}")
     return 0 if valid else 2
 
 
 def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = False) -> int:
-    valid, count, _, err = HashChainedAuditLog.verify_file(ledger_path)
+    valid, _, _, err = HashChainedAuditLog.verify_file(ledger_path)
     if not valid:
         print(json.dumps({"replay_aborted": True, "reason": err}), file=sys.stderr)
         return 2
 
     if policy_file:
-        cfg = json.loads(Path(policy_file).read_text(encoding="utf-8"))
+        raw_cfg = json.loads(Path(policy_file).read_text(encoding="utf-8"))
+        if not isinstance(raw_cfg, dict):
+            raise ValueError("Policy file must contain a JSON object")
         policy = PolicyPin(
-            policy_id=cfg.get("policy_id", "replay-policy"),
-            allowed_tools=frozenset(cfg.get("allowed_tools", ["read_file"])),
-            allowed_path_prefixes=tuple(cfg.get("allowed_path_prefixes", ["/workspace/allowed"])),
-            denied_path_prefixes=tuple(cfg.get("denied_path_prefixes", ["/etc", "/proc"])),
-            max_tier=int(cfg.get("max_tier", 2)),
-            max_amount_usd=float(cfg.get("max_amount_usd", 250.0)),
-            read_only=bool(cfg.get("read_only", False)),
-            required_ciso_quorum=int(cfg.get("required_ciso_quorum", 1)),
+            policy_id=str(raw_cfg.get("policy_id", "replay-policy")),
+            allowed_tools=frozenset(str(t) for t in raw_cfg.get("allowed_tools", ["read_file"])),
+            allowed_path_prefixes=tuple(str(p) for p in raw_cfg.get("allowed_path_prefixes", ["/workspace/allowed"])),
+            denied_path_prefixes=tuple(str(p) for p in raw_cfg.get("denied_path_prefixes", ["/etc", "/proc"])),
+            max_tier=int(raw_cfg.get("max_tier", 2)),
+            max_amount_usd=float(raw_cfg.get("max_amount_usd", 250.0)),
+            read_only=bool(raw_cfg.get("read_only", False)),
+            required_ciso_quorum=int(raw_cfg.get("required_ciso_quorum", 1)),
         )
     else:
         policy = PolicyPin(
@@ -72,16 +76,16 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
             if not line.strip():
                 continue
             row = json.loads(line)
-            if row.get("event_type") != "policy_evaluation":
+            if not isinstance(row, dict) or row.get("event_type") != "policy_evaluation":
                 continue
             total_evals += 1
             replay_args = row.get("replay_args", {}) if isinstance(row.get("replay_args"), dict) else {}
             re_decision = gate.evaluate(
-                tool_name=row["tool_name"],
+                tool_name=str(row["tool_name"]),
                 args=replay_args,
-                compaction_epoch=row.get("compaction_epoch", 0),
+                compaction_epoch=int(row.get("compaction_epoch", 0)),
             )
-            if row["allowed"] and not re_decision.allowed:
+            if row.get("allowed") and not re_decision.allowed:
                 regressions.append({
                     "seq": row["seq"],
                     "tool_name": row["tool_name"],
@@ -90,7 +94,7 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
                     "replay_reason": re_decision.reason,
                 })
 
-    summary = {
+    summary: Dict[str, Any] = {
         "ledger": ledger_path,
         "policy_id": policy.policy_id,
         "replayed_evaluations": total_evals,
@@ -101,13 +105,17 @@ def cmd_replay(ledger_path: str, policy_file: Optional[str], as_json: bool = Fal
         print(json.dumps(summary, indent=2))
     else:
         print(f"[REPLAY COMPLETE] evaluated={total_evals} divergences={len(regressions)}")
+        for reg in regressions:
+            safe_tool = sanitize_terminal_text(reg["tool_name"])
+            safe_reason = sanitize_terminal_text(reg["replay_reason"])
+            print(f"  seq={reg['seq']} tool={safe_tool} replay_reason={safe_reason}")
     return 0
 
 
 def cmd_redteam(as_json: bool = False) -> int:
     cases = asyncio.run(run_differential_redteam_suite())
     blocked = sum(1 for c in cases if c.hardened_outcome == "BLOCKED")
-    payload = {
+    payload: Dict[str, Any] = {
         "version": __version__,
         "total_vectors": len(cases),
         "hardened_blocked": blocked,
@@ -117,9 +125,17 @@ def cmd_redteam(as_json: bool = False) -> int:
     if as_json:
         print(json.dumps(payload, indent=2))
     else:
-        print(f"TrajectoryGate CompactionGuard v{__version__} Differential Red-Team Matrix ({blocked}/{len(cases)} Mitigated)")
+        print(
+            f"TrajectoryGate CompactionGuard v{__version__} "
+            f"Differential Red-Team Matrix ({blocked}/{len(cases)} Mitigated)"
+        )
         for c in cases:
-            print(f"  {c.case_id} | {c.title:<54} | Baseline={c.vulnerable_outcome:<9} | Hardened={c.hardened_outcome} ({c.hardened_reason})")
+            safe_title = sanitize_terminal_text(c.title)
+            safe_reason = sanitize_terminal_text(c.hardened_reason)
+            print(
+                f"  {c.case_id} | {safe_title:<54} | Baseline={c.vulnerable_outcome:<9} "
+                f"| Hardened={c.hardened_outcome} ({safe_reason})"
+            )
     return 0 if blocked == len(cases) else 1
 
 
@@ -128,7 +144,7 @@ def cmd_doctor(as_json: bool = False) -> int:
     cases = asyncio.run(run_differential_redteam_suite())
     passed_count = sum(1 for c in cases if c.hardened_outcome == "BLOCKED")
     all_passed = passed_count == len(cases)
-    report = {
+    report: Dict[str, Any] = {
         "component": "compaction-guard",
         "version": __version__,
         "python_version": platform.python_version(),
@@ -153,6 +169,45 @@ def cmd_doctor(as_json: bool = False) -> int:
         status = "ALL_PASSED" if all_passed else "FAILED"
         print(f"[DOCTOR {status}] compaction-guard v{__version__} ({passed_count}/{len(cases)} vectors verified)")
     return 0 if all_passed else 1
+
+
+def cmd_bench(
+    cycles: int = 50,
+    max_p99_ms: Optional[float] = None,
+    as_json: bool = False,
+) -> int:
+    """Run N-cycle recursive compaction audit + live 3-plane Unix-socket P50/P95/P99 latency benchmark."""
+    report = asyncio.run(run_compaction_benchmark(cycles=cycles))
+    comp_p99 = float(report["compaction_audit_latency_ms"]["p99"])
+    uds_p99 = float(report["three_plane_uds_latency_ms"]["p99"])
+    chain_ok = bool(report["audit_chain_verified"])
+
+    budget_breaches: List[str] = []
+    if max_p99_ms is not None:
+        if comp_p99 > max_p99_ms:
+            budget_breaches.append(f"compaction_audit_p99_ms={comp_p99}>{max_p99_ms}")
+        if uds_p99 > max_p99_ms:
+            budget_breaches.append(f"three_plane_uds_p99_ms={uds_p99}>{max_p99_ms}")
+
+    budget_passed = chain_ok and not budget_breaches
+    report["version"] = __version__
+    report["max_p99_ms_budget"] = max_p99_ms
+    report["budget_passed"] = budget_passed
+    report["budget_breaches"] = budget_breaches
+
+    if as_json:
+        print(json.dumps(report, indent=2))
+    else:
+        status = "PASS" if budget_passed else "FAIL"
+        print(
+            f"[BENCH {status}] cycles={cycles} stripped={report['tainted_lines_stripped']} "
+            f"restored={report['pinned_clauses_restored']} "
+            f"compaction_p99={comp_p99:.3f}ms uds_p99={uds_p99:.3f}ms "
+            f"chain_verified={chain_ok}"
+        )
+        for breach in budget_breaches:
+            print(f"  BUDGET BREACH: {sanitize_terminal_text(breach)}")
+    return 0 if budget_passed else 1
 
 
 def _resolve_ciso_secret(secret_hex: Optional[str], secret_env: str, secret_file: Optional[str]) -> bytes:
@@ -185,7 +240,10 @@ def cmd_ciso_approve(
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(prog="compaction-triage", description="CompactionGuard Forensic Replay & Triage CLI")
+    parser = argparse.ArgumentParser(
+        prog="compaction-triage",
+        description="CompactionGuard Forensic Replay, Benchmark & Triage CLI",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -204,6 +262,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_doc = sub.add_parser("doctor", help="Run zero-side-effect CompactionGuard cryptographic self-audit")
     p_doc.add_argument("--json", action="store_true", help="Emit JSON report")
 
+    p_bench = sub.add_parser("bench", help="Run N-cycle compaction audit & 3-plane Unix-socket P50/P95/P99 benchmark")
+    p_bench.add_argument("--cycles", type=int, default=50, help="Number of recursive compaction cycles (default: 50)")
+    p_bench.add_argument(
+        "--max-p99-ms",
+        type=float,
+        default=None,
+        help="Optional P99 latency budget in milliseconds (fails with exit code 1 if exceeded)",
+    )
+    p_bench.add_argument("--json", action="store_true", help="Emit JSON latency report")
+
     p_ciso = sub.add_parser("ciso-approve", help="Issue out-of-band Tier-3 CISO quorum co-signature")
     p_ciso.add_argument("--tool", required=True, help="Tool name")
     p_ciso.add_argument("--args-sha256", required=True, help="Canonical args SHA-256 digest")
@@ -221,6 +289,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return cmd_redteam(as_json=args.json)
     if args.command == "doctor":
         return cmd_doctor(as_json=args.json)
+    if args.command == "bench":
+        return cmd_bench(cycles=args.cycles, max_p99_ms=args.max_p99_ms, as_json=args.json)
     if args.command == "ciso-approve":
         return cmd_ciso_approve(
             args.tool,
