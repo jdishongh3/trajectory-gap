@@ -1,8 +1,10 @@
 # `trajectory-gap` (v1.0.0 GA) — Enterprise Agentic AI Security Engine: Sync/Async SDK, SLSA v1.0 `mcp.lock`, CycloneDX 1.6 AI-BOM, Persistent RBAC & Passkey Quorum
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/badge/Release-v1.0.0_GA-10b981.svg)](https://github.com/jdishongh3/trajectory-gap/releases/tag/v1.0.0)
 [![Security Lab](https://img.shields.io/badge/Interactive-Security_Lab-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/lab.html)
-[![Pitch Deck](https://img.shields.io/badge/Seed_%26_M%26A-10--Slide_Deck-10b981.svg)](https://jdishongh3.github.io/trajectory-gap/deck.html)
+[![Pitch Deck](https://img.shields.io/badge/Seed_%26_M%26A-10--Slide_Deck-0ea5e9.svg)](https://jdishongh3.github.io/trajectory-gap/deck.html)
+[![CompactionGuard](https://img.shields.io/badge/Companion-CompactionGuard_v1.0.0-a78bfa.svg)](https://github.com/jdishongh3/compaction-guard)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 [![ISBN](https://img.shields.io/badge/Book_ISBN-979--8--1541--3749--9-f59e0b.svg)](#companion-monograph--founding-design-partner-program)

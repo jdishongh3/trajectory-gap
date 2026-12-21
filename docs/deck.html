@@ -284,22 +284,22 @@
         </p>
         <div class="pill-row">
           <span class="pill pill-green">MIT Production GA: trajectory-gap v1.0.0</span>
-          <span class="pill">37/37 Policy, Quorum, FIDO2 &amp; Proxy Tests Green</span>
-          <span class="pill pill-amber">Monograph: The Trajectory Gap (149 pp., ISBN 979-8-1541-3749-9)</span>
-          <span class="pill">Zero Heavy Dependencies (Python + Pydantic v2)</span>
+          <span class="pill">64/64 Core + CompactionGuard Tests Green (Py 3.10&ndash;3.12)</span>
+          <span class="pill pill-amber">12/12 Doctor + 16/16 Red-Team Controls Verified</span>
+          <span class="pill">Monograph: The Trajectory Gap (149 pp., ISBN 979-8-1541-3749-9)</span>
         </div>
         <div class="grid-3">
           <div class="card card-highlight">
-            <h3>1. Stdio &amp; HTTP/SSE MCP Proxy</h3>
-            <p>Canonical SHA-256 <code>mcp.lock</code> CI gates + inline stdio &amp; Streamable-HTTP/SSE edge proxies blocking mid-session MCP rug pulls with <code>/metrics</code> &amp; <code>/traces</code>.</p>
+            <h3>1. SLSA v1.0 mcp.lock &amp; Edge Proxy</h3>
+            <p>NIST P-256 DSSE attested <code>mcp.lock</code>, CycloneDX 1.6 AI-BOM, SARIF 2.1.0 CI action, plus inline stdio &amp; Streamable-HTTP/SSE proxies blocking mid-session rug pulls.</p>
           </div>
           <div class="card card-green">
-            <h3>2. WebAuthn P-256 Commit Authority</h3>
-            <p>Out-of-band <code>TIER_3</code> console &amp; Slack relay verifying zero-dep NIST P-256 Passkey assertions + single-use parameter-bound HMAC tokens defeating TOCTOU swaps.</p>
+            <h3>2. 2-of-N Passkey Quorum &amp; Airlock</h3>
+            <p>5-line Sync/Async SDK, Two-Room Pydantic Airlocks, CompactionGuard three-plane Unix-socket isolation, and FIDO2 P-256 Passkey Quorum defeating TOCTOU swaps.</p>
           </div>
           <div class="card">
-            <h3>3. Cyber-Recovery Memory Vault</h3>
-            <p>SHA-256 hash-chained Memory Plane checkpoints, transitive taint blast-radius attribution, atomic rollback &amp; signed 72h IR bundles.</p>
+            <h3>3. Memory Vault &amp; WORM Forensics</h3>
+            <p>Hash-chained Memory Plane checkpoints, transitive taint blast-radius rollback, SQLite WAL multi-tenant RBAC, AWS S3 Object-Lock WORM, and signed 72h IR bundles.</p>
           </div>
         </div>
       </div>
@@ -446,11 +446,11 @@
             <polygon points="255,87 264,92 255,97" fill="#38bdf8" />
             <!-- Box 2 -->
             <rect x="268" y="28" width="215" height="128" rx="10" fill="#111b2e" stroke="#38bdf8" stroke-width="1.5" />
-            <text x="282" y="54" fill="#38bdf8" font-family="monospace" font-size="12" font-weight="bold">2. mcp.lock + Live Proxy</text>
-            <text x="282" y="76" fill="#cbd5e1" font-family="sans-serif" font-size="11.5">JSON-RPC 2.0 Stdio Interceptor</text>
-            <text x="282" y="96" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; Live tools/list SHA-256</text>
-            <text x="282" y="114" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; Rug-pull kill-switch</text>
-            <text x="282" y="132" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; SSRF/IPv6/env pinning</text>
+            <text x="282" y="54" fill="#38bdf8" font-family="monospace" font-size="12" font-weight="bold">2. SLSA mcp.lock + Proxy</text>
+            <text x="282" y="76" fill="#cbd5e1" font-family="sans-serif" font-size="11.5">Stdio &amp; HTTP/SSE Edge Gate</text>
+            <text x="282" y="96" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; P-256 DSSE / CycloneDX 1.6</text>
+            <text x="282" y="114" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; Live rug-pull kill-switch</text>
+            <text x="282" y="132" fill="#93a4be" font-family="monospace" font-size="10.5">&bull; SARIF 2.1.0 + SSRF pinning</text>
             <!-- Arrow -->
             <path d="M487 92 L517 92" stroke="#38bdf8" stroke-width="2" />
             <polygon points="517,87 526,92 517,97" fill="#38bdf8" />
@@ -479,7 +479,7 @@
             <ul>
               <li><code>trajectory-gap doctor</code> / <code>lock</code> / <code>attest</code> / <code>bom</code> / <code>verify --sarif-out</code> + GitHub Action (<code>uses: jdishongh3/trajectory-gap@v1.0.0</code>).</li>
               <li>Policy-as-Code, <code>k-of-n</code> FIDO2 Passkey Quorum &amp; SoD, stdio/HTTP-SSE proxies, SQLite WAL ledger &amp; CEF/OTLP SIEM export.</li>
-              <li><code>TwoRoomAirlock</code> &amp; vendor-neutral <code>TCR@N</code> statistical CI harness.</li>
+              <li><code>TwoRoomAirlock</code>, companion <strong>CompactionGuard v1.0.0</strong> (<code>policy.sock</code>/<code>control.sock</code> + S3 WORM), &amp; vendor-neutral <code>TCR@N</code> CI harness.</li>
             </ul>
           </div>
           <div class="card card-green">
@@ -502,43 +502,48 @@
     <section class="slide" data-slide="5">
       <div>
         <div class="slide-kicker">Slide 05 &bull; Shipped Runtime Verification</div>
-        <h2>Three Runnable End-to-End Live Demos (Zero Vaporware)</h2>
-        <div class="grid-3">
+        <h2>Four Runnable End-to-End Live Proofs (Zero Vaporware)</h2>
+        <div class="grid-2" style="gap:0.95rem;">
           <div class="card card-highlight">
-            <h3>Demo 1: Rogue $48,500 Wire</h3>
-            <p><code>examples/live_rogue_wire_demo.py</code></p>
+            <h3>1. Sync/Async SDK + 2-of-2 Passkey Quorum</h3>
+            <p><code>examples/live_sdk_adapter_demo.py</code> &amp; <code>live_rogue_wire_demo.py</code></p>
             <ul>
-              <li>Poisoned vendor PDF triggers <code>$48,500</code> rogue IBAN payout; frozen &amp; quarantined via CSP/CSRF console.</li>
-              <li>Unauthenticated agent self-approval returns <strong>HTTP 403</strong>.</li>
-              <li>Legit <code>$1,250</code> payout swapped post-approval to <code>$12,500</code> fails SHA-256 digest check; replay blocked.</li>
+              <li>5-line <code>@guard.protect_tool</code> intercepts OpenAI/Anthropic calls, blocks <code>DROP TABLE</code> DDL, and freezes <code>$48,500</code> wires for Controller + CISO NIST P-256 Passkey co-signing.</li>
+              <li><code>$485,000</code> TOCTOU parameter swap &amp; single-use replay fail closed; 10-thread WAL replay race verified (<code>1/10</code> winner).</li>
             </ul>
           </div>
           <div class="card">
-            <h3>Demo 2: Live MCP Rug-Pull Proxy</h3>
-            <p><code>trajectory-gap inspect</code> &amp; <code>proxy</code></p>
+            <h3>2. SLSA v1.0 Attested mcp.lock &amp; Live Proxy</h3>
+            <p><code>trajectory-gap doctor</code>, <code>attest</code>, <code>bom</code> &amp; <code>inspect</code></p>
             <ul>
-              <li>Spawns real JSON-RPC 2.0 stdio MCP server and pins canonical <code>tools/list</code> SHA-256.</li>
-              <li>Mid-session docstring mutation blocked live (<code>-32001</code>) &amp; trips kill-switch (<code>-32002</code>).</li>
-              <li>Pauses live <code>tools/call</code> on <code>TIER_3</code> tools until out-of-band operator HMAC clears.</li>
+              <li>12-control <code>trajectory-gap doctor</code> verifies P-256 SLSA v1.0 attestations, CycloneDX 1.6 AI-BOM, SARIF 2.1.0, RBAC &amp; SQLite WAL forgery detection in one CLI call.</li>
+              <li>Inline stdio &amp; HTTP/SSE proxy pins live <code>tools/list</code> SHA-256 and trips instant kill-switches on mid-session rug pulls.</li>
             </ul>
           </div>
           <div class="card card-green">
-            <h3>Demo 3: Memory Rollback Vault</h3>
+            <h3>3. CompactionGuard Three-Plane Airlock</h3>
+            <p><code>packages/compaction-guard/</code> &amp; <code>compaction-triage doctor</code></p>
+            <ul>
+              <li>Decouples pinned policies from compacting LLM windows across isolated <code>policy.sock</code> &amp; <code>control.sock</code> Unix daemons with seccomp-BPF &amp; <code>DispatchLease</code> burning.</li>
+              <li>Passes <strong>16/16</strong> differential red-team vectors + Hypothesis stateful capability fuzzing + AWS S3 Object-Lock WORM notarization.</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>4. Memory Plane Rollback Vault &amp; 72h IR</h3>
             <p><code>trajectory-gap vault-demo</code></p>
             <ul>
-              <li>Blocks tainted Context Plane write into persistent <code>treasury</code> Memory Plane.</li>
-              <li>Traces transitive taint across 3 namespaces (<code>treasury</code>, <code>ap_automation</code>, <code>erp_sync</code>).</li>
-              <li>Rolls back atomically to last clean hash-chained snapshot &amp; emits HMAC-signed 72h IR bundle.</li>
+              <li>Blocks tainted Context Plane promotions into persistent <code>treasury</code> memory and traces transitive blast radius across namespaces via BFS.</li>
+              <li>Rolls back atomically to the last clean SHA-256 checkpoint and emits HMAC-signed 72-hour forensic IR bundles.</li>
             </ul>
           </div>
         </div>
-        <div class="card" style="margin-top:1.1rem;">
-          <h3>Verification Telemetry</h3>
+        <div class="card" style="margin-top:0.95rem;">
+          <h3>Production Verification Telemetry (GitHub Actions CI Green)</h3>
           <div class="grid-4" style="margin-top:0.4rem;">
-            <div><div class="stat-num" style="color:var(--emerald);">37 / 37</div><div class="stat-label">Policy, Quorum, FIDO2, WAL &amp; Proxy Tests</div></div>
-            <div><div class="stat-num" style="color:var(--cyan);">2-of-N</div><div class="stat-label">Policy-as-Code Passkey Quorum + SoD</div></div>
-            <div><div class="stat-num" style="color:var(--amber);">0</div><div class="stat-label">Heavy Framework Dependencies</div></div>
-            <div><div class="stat-num" style="color:var(--violet);">HTTP+SSE</div><div class="stat-label">Live Edge Proxy + Kill-Switch + Traces</div></div>
+            <div><div class="stat-num" style="color:var(--emerald);">64 / 64</div><div class="stat-label">Unit, Chaos, Quorum &amp; Fuzz Tests (Py 3.10&ndash;3.12)</div></div>
+            <div><div class="stat-num" style="color:var(--cyan);">12 + 16</div><div class="stat-label">Core Doctor + CompactionGuard Red-Team Vectors</div></div>
+            <div><div class="stat-num" style="color:var(--amber);">2-of-N</div><div class="stat-label">FIDO2 WebAuthn P-256 Quorum + SoD Enforcement</div></div>
+            <div><div class="stat-num" style="color:var(--violet);">SLSA + CDX</div><div class="stat-label">P-256 DSSE Attestation, CycloneDX 1.6 &amp; SARIF 2.1.0</div></div>
           </div>
         </div>
       </div>
@@ -689,13 +694,12 @@
             </ul>
           </div>
           <div class="card card-highlight">
-            <h3>Proof of Execution: 8-Layer Vertical Security Stack Live on GitHub</h3>
+            <h3>Proof of Execution: 24-Repo Sovereign Security Stack Live on GitHub</h3>
             <ul>
-              <li><strong>L0 Crypto:</strong> <code>sigil-asm</code> (100% x86-64 Assembly RFC 8439 AEAD, 0 libc, <code>rdtsc</code> Dudect).</li>
-              <li><strong>L1 Kernel:</strong> <code>agentcage</code> (Zero-dep Go Landlock LSM + hand-assembled seccomp-BPF).</li>
-              <li><strong>L2 Sandbox:</strong> <code>ironvm-c</code> (100% C11 3-channel DIFT + SFI + 4.64 &micro;s rollback VM).</li>
-              <li><strong>L3&ndash;L5 Formal:</strong> <code>mcp-lattice</code> (Dual-Lattice IFC), <code>capchain</code> (Macaroons/Merkle), <code>flowproof</code> (BMC/SARIF).</li>
-              <li><strong>L12&ndash;L13 Platform:</strong> <strong><code>trajectory-gap v1.0.0</code></strong> + <code>purpletrace</code> (ATT&amp;CK &times; ATLAS ~992k ev/s).</li>
+              <li><strong>Silicon &amp; Kernel (L0&ndash;L8):</strong> Bare-metal x86-64 Assembly PQC (<code>sigil-asm</code>, <code>lattice-asm</code>, <code>signet-pq-asm</code>), Go Landlock/seccomp (<code>agentcage</code>), C11 DIFT VM (<code>ironvm-c</code>), C++20 415 MB/s DFA firewall (<code>laminar-cpp</code>), and Java 21/25 RASP (<code>bytewarden-java</code>).</li>
+              <li><strong>Agentic Control Plane (L9&ndash;L13):</strong> <strong><code>trajectory-gap v1.0.0 GA</code></strong> + <strong><code>compaction-guard v1.0.0 GA</code></strong>, Dual-Lattice IFC (<code>mcp-lattice</code>), Macaroons (<code>capchain</code>), Bounded Model Checker (<code>flowproof</code>), and ATT&amp;CK&times;ATLAS correlator (<code>purpletrace</code>).</li>
+              <li><strong>Formal Proofs &amp; Post-Quantum (L14&ndash;L22):</strong> Lean 4 kernel-verified policy compiler (<code>proofgate-lean</code>, 57 theorems, 0 sorry), safe-Rust <code>zk-STARK</code> (<code>zk-trajectory</code>), Zig TFHE FHE (<code>blindgate-fhe</code>), and C11 AVX2 3-of-5 Threshold PQ MPC (<code>cerberus-pq</code>).</li>
+              <li><strong>Unified Operating Console:</strong> <code>aegis-omni</code> unifying all 24 sovereign repos across 6 Defense Planes and 10 languages with OpenSSL 3.6.5 <code>ML-DSA-65</code> Merkle receipts.</li>
             </ul>
           </div>
         </div>

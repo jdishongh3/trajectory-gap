@@ -1,6 +1,9 @@
 # TrajectoryGate — CompactionGuard (`compaction-guard` v1.0.0 GA)
 
 [![Security CI](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml/badge.svg)](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml)
+[![Release](https://img.shields.io/badge/Release-v1.0.0_GA-10b981.svg)](https://github.com/jdishongh3/compaction-guard/releases/tag/v1.0.0)
+[![TrajectoryGate Core](https://img.shields.io/badge/TrajectoryGate-trajectory--gap_v1.0.0-38bdf8.svg)](https://github.com/jdishongh3/trajectory-gap)
+[![Security Policy](https://img.shields.io/badge/Security-SECURITY.md-f59e0b.svg)](SECURITY.md)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 
@@ -10,6 +13,7 @@ Built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)) to 
 
 - **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 13-domain capabilities inventory and **16-vector** red-team mitigation matrix.
 - **System Architecture:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the three-plane Unix-socket (`policy.sock` / `control.sock`) specification.
+- **Security Policy:** See [`SECURITY.md`](SECURITY.md) for covered security boundaries and responsible disclosure.
 - **Changelog:** See [`CHANGELOG.md`](CHANGELOG.md) for `v1.0.0` GA hardening and release history.
 
 ---
