@@ -1,11 +1,23 @@
 {
   "defaultAction": "SCMP_ACT_ERRNO",
+  "defaultErrnoRet": 1,
   "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_AARCH64"],
   "syscalls": [
     {
+      "comment": "Return ENOSYS (38) rather than EPERM (1) on clone3 and io_uring_* so glibc pthread_create falls back cleanly to clone while blocking io_uring syscall-bypass rings.",
+      "names": [
+        "clone3",
+        "io_uring_setup",
+        "io_uring_enter",
+        "io_uring_register"
+      ],
+      "action": "SCMP_ACT_ERRNO",
+      "errnoRet": 38
+    },
+    {
       "names": [
         "accept", "accept4", "access", "arch_prctl", "bind", "brk", "chmod",
-        "clock_gettime", "clone3", "close", "connect", "dup", "dup2",
+        "clock_gettime", "clone", "close", "connect", "dup", "dup2",
         "epoll_create1", "epoll_ctl", "epoll_pwait", "epoll_wait", "exit",
         "exit_group", "fchmod", "fchmodat", "fcntl", "fstat", "fstatfs",
         "fsync", "futex", "getcwd", "getdents64", "getegid", "geteuid",

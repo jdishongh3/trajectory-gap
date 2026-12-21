@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate (v1.0.0 GA) | Enterprise Agentic AI Security Control Plane</title>
-  <meta name="description" content="TrajectoryGate v1.0.0 GA: Enterprise agentic AI security control plane featuring NIST P-256 SLSA v1.0 attested mcp.lock, CycloneDX 1.6 AI-BOM, OASIS SARIF 2.1.0, 2-of-N FIDO2 Passkey Quorum, Sync/Async SDK, Memory Plane Rollback Vault, and CompactionGuard three-plane Unix-socket airlock. Founded by Jacob William Dishongh (ISBN 979-8-1541-3749-9)." />
+  <title>TrajectoryGate Lab — Open-Architecture AI Runtime Security &amp; Verification</title>
+  <meta name="description" content="TrajectoryGate Lab: Open-architecture AI runtime security and deterministic verification reference implementations by Jacob William Dishongh (@jdishongh3) — CompactionGuard 3-plane UDS runtime, VeriEvolve verification sieve, SLSA v1.0 mcp.lock, Two-Room Airlocks, and Forensic Brief TG-FB-2026-01 (ISBN 979-8-1541-3749-9)." />
   <meta name="author" content="Jacob William Dishongh" />
   <link rel="canonical" href="https://jdishongh3.github.io/trajectory-gap/" />
-  <meta property="og:title" content="TrajectoryGate v1.0.0 GA — Deterministic Lockfiles &amp; Passkey Commit Authority for Enterprise AI Agents" />
-  <meta property="og:description" content="SLSA v1.0 attested mcp.lock CI gates, CycloneDX 1.6 AI-BOM, Two-Room Pydantic Airlocks, 2-of-N FIDO2 Passkey Quorum, CompactionGuard post-compaction isolation, and Memory Rollback Vault." />
+  <meta property="og:title" content="TrajectoryGate Lab — Deterministic Agent Containment, Sandboxing &amp; Verification" />
+  <meta property="og:description" content="Open-architecture reference implementations for AI runtime security: CompactionGuard 3-plane UDS airlock, VeriEvolve deterministic code verification sieve, SLSA v1.0 mcp.lock, Passkey Quorum, and Forensic Brief TG-FB-2026-01." />
   <meta property="og:url" content="https://jdishongh3.github.io/trajectory-gap/" />
   <meta property="og:type" content="website" />
   <script type="application/ld+json">
@@ -16,13 +16,14 @@
     "@context": "https://schema.org",
     "@graph": [
       {
-        "@type": "Organization",
-        "name": "TrajectoryGate",
+        "@type": "ResearchProject",
+        "name": "TrajectoryGate Lab",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "founder": {
           "@type": "Person",
           "name": "Jacob William Dishongh",
-          "alternateName": ["Jacob Dishongh", "jdishongh3"]
+          "alternateName": ["Jacob Dishongh", "jdishongh3"],
+          "jobTitle": "Principal / Staff AI Runtime Security & Verification Architect"
         }
       },
       {
@@ -34,10 +35,6 @@
         "license": "https://opensource.org/licenses/MIT",
         "url": "https://jdishongh3.github.io/trajectory-gap/",
         "downloadUrl": "https://github.com/jdishongh3/trajectory-gap",
-        "publisher": {
-          "@type": "Organization",
-          "name": "TrajectoryGate"
-        },
         "author": {
           "@type": "Person",
           "name": "Jacob William Dishongh",
@@ -69,20 +66,20 @@
     a { color:var(--accent); text-decoration:none; }
     a:hover { text-decoration:underline; }
     .topbar { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:0.75rem 1.5rem; background:rgba(7,11,20,0.92); backdrop-filter:blur(10px); border-bottom:1px solid var(--border); position:sticky; top:0; z-index:40; flex-wrap:wrap; }
-    .brand { font-family:var(--mono); font-size:0.84rem; display:flex; align-items:center; gap:0.55rem; color:var(--text); }
-    .brand .dot { width:9px; height:9px; border-radius:50%; background:var(--emerald); box-shadow:0 0 10px var(--emerald); }
+    .brand { font-family:var(--mono); font-size:0.84rem; display:flex; align-items:center; gap:0.6rem; color:var(--text); }
+    .brand-icon { width:26px; height:26px; border-radius:6px; display:block; }
     .nav-links { display:flex; flex-wrap:wrap; gap:0.5rem; }
     .nav-btn { display:inline-block; font-family:var(--mono); font-size:0.76rem; padding:0.42rem 0.78rem; border-radius:7px; border:1px solid var(--border); background:var(--panel-alt); color:var(--text); }
     .nav-btn:hover { border-color:var(--accent); color:var(--accent); text-decoration:none; }
     .wrap { max-width:1100px; margin:0 auto; padding:2.85rem 1.5rem 5rem; }
     .eyebrow { display:inline-block; font-family:var(--mono); font-size:0.76rem; letter-spacing:0.08em; text-transform:uppercase; color:#6ee7b7; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.38); padding:0.32rem 0.8rem; border-radius:999px; margin-bottom:1rem; }
-    h1 { font-size:clamp(2.1rem,4.2vw,3.15rem); line-height:1.12; margin:0 0 0.85rem; letter-spacing:-0.02em; }
-    .subtitle { font-size:1.12rem; color:var(--muted); max-width:860px; margin-bottom:1.65rem; }
+    h1 { font-size:clamp(2.05rem,4vw,3.05rem); line-height:1.12; margin:0 0 0.85rem; letter-spacing:-0.02em; }
+    .subtitle { font-size:1.1rem; color:var(--muted); max-width:880px; margin-bottom:1.65rem; }
     .cta-row { display:flex; flex-wrap:wrap; gap:0.8rem; margin-bottom:2.25rem; }
     .btn { display:inline-block; font-family:var(--mono); font-size:0.84rem; padding:0.65rem 1.15rem; border-radius:8px; border:1px solid var(--border); background:var(--panel-alt); color:var(--text); }
     .btn:hover { border-color:var(--accent); text-decoration:none; }
     .btn-primary { background:rgba(56,189,248,0.16); border-color:rgba(56,189,248,0.55); color:var(--accent); font-weight:600; }
-    .btn-partner { background:rgba(16,185,129,0.16); border-color:rgba(16,185,129,0.55); color:#6ee7b7; font-weight:600; }
+    .btn-emerald { background:rgba(16,185,129,0.16); border-color:rgba(16,185,129,0.55); color:#6ee7b7; font-weight:600; }
     .kpi-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0.95rem; margin-bottom:2rem; }
     .kpi { background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:1rem 1.15rem; }
     .kpi .num { font-family:var(--mono); font-size:1.55rem; font-weight:700; line-height:1.15; margin-bottom:0.2rem; }
@@ -102,9 +99,9 @@
     pre::-webkit-scrollbar-thumb { background:#23324d; border-radius:999px; }
     pre::-webkit-scrollbar-thumb:hover { background:#38bdf8; }
     pre code { background:none; padding:0; color:inherit; }
-    .partner-box { background:linear-gradient(135deg,#132238,#0f1626); border:1px solid rgba(16,185,129,0.48); border-radius:14px; padding:1.85rem; margin-top:2.25rem; }
-    .partner-box .tag { font-family:var(--mono); font-size:0.76rem; color:#6ee7b7; text-transform:uppercase; letter-spacing:0.08em; }
-    .partner-box h3 { margin:0.4rem 0 0.6rem; font-size:1.38rem; }
+    .governance-box { background:linear-gradient(135deg,#132238,#0f1626); border:1px solid rgba(56,189,248,0.42); border-radius:14px; padding:1.85rem; margin-top:2.25rem; }
+    .governance-box .tag { font-family:var(--mono); font-size:0.76rem; color:#6ee7b7; text-transform:uppercase; letter-spacing:0.08em; }
+    .governance-box h3 { margin:0.4rem 0 0.6rem; font-size:1.32rem; }
     footer { margin-top:4rem; padding-top:1.5rem; border-top:1px solid var(--border); font-size:0.84rem; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.75rem; }
     @media (max-width: 900px) {
       .kpi-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
@@ -118,67 +115,120 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="dot"></span>
-      <span>TrajectoryGate <strong>v1.0.0 GA</strong> &bull; Enterprise Agentic AI Security</span>
+      <svg class="brand-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" aria-hidden="true">
+        <rect width="256" height="256" rx="36" fill="#0B0D10"/>
+        <path d="M128 28L204 58V124C204 173.5 171.4 213.8 128 228C84.6 213.8 52 173.5 52 124V58L128 28Z" stroke="#F4F6F8" stroke-width="14" stroke-linejoin="round"/>
+        <path d="M88 190V118C88 95.9 105.9 78 128 78C150.1 78 168 95.9 168 118V190" stroke="#F4F6F8" stroke-width="12" stroke-linecap="round"/>
+        <path d="M104 146L128 122L152 146" stroke="#F4F6F8" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M112 172L128 156L144 172" stroke="#F4F6F8" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.75"/>
+      </svg>
+      <span>TrajectoryGate Lab &bull; Open-Architecture AI Runtime Security</span>
     </div>
     <nav class="nav-links" aria-label="Primary navigation">
-      <a class="nav-btn" href="./lab.html">Live Security Lab</a>
-      <a class="nav-btn" href="./deck.html">10-Slide Investor Deck</a>
-      <a class="nav-btn" href="https://github.com/jdishongh3/trajectory-gap">trajectory-gap</a>
+      <a class="nav-btn" href="./lab.html">Web Crypto Lab</a>
+      <a class="nav-btn" href="./deck.html">Architecture Dossier</a>
       <a class="nav-btn" href="https://github.com/jdishongh3/compaction-guard">CompactionGuard</a>
+      <a class="nav-btn" href="https://github.com/jdishongh3/verievolve">VeriEvolve</a>
+      <a class="nav-btn" href="https://github.com/jdishongh3">GitHub (@jdishongh3)</a>
     </nav>
   </header>
 
   <main class="wrap">
-    <span class="eyebrow">TrajectoryGate v1.0.0 GA (Production/Stable) &bull; SLSA v1.0 + CycloneDX 1.6 + 2-of-N Passkey Quorum + CompactionGuard</span>
-    <h1>Deterministic Lockfiles, Post-Compaction Airlocks &amp; Passkey Commit Authority for Enterprise AI Agents</h1>
+    <span class="eyebrow">TrajectoryGate Lab &bull; Deterministic Containment &bull; Kerckhoffs&rsquo;s Principle &bull; Apache-2.0 / MIT</span>
+    <h1>Deterministic Runtime Containment, Sandboxing &amp; Verification for Tool-Using AI Systems</h1>
     <p class="subtitle">
-      Probabilistic prompt filters break across multi-turn agent trajectories.
-      <strong>TrajectoryGate</strong> (built on the open-source <code>trajectory-gap v1.0.0</code> engine and companion
-      <strong>CompactionGuard</strong> three-plane runtime) pins MCP manifests via NIST P-256 SLSA v1.0 attested
-      <code>mcp.lock</code> files, strips indirect prompt-injection channels via Two-Room Pydantic Airlocks, holds
-      irreversible <code>TIER_3</code> actions for <code>2-of-N</code> WebAuthn Passkey approval, and protects persistent
-      agent memory with hash-chained forensic rollback.
+      Prompt-level guardrails erode across multi-turn agent trajectories. <strong>TrajectoryGate Lab</strong>
+      (maintained by <strong>Jacob William Dishongh</strong>, <code>@jdishongh3</code>) publishes inspectable,
+      open-architecture reference runtimes enforcing privilege separation, provenance-typed context compaction,
+      deterministic code verification sieves, NIST P-256 SLSA v1.0 <code>mcp.lock</code> attestation, and
+      tamper-evident WORM forensic auditability.
     </p>
 
     <div class="cta-row">
-      <a class="btn btn-primary" href="./lab.html">Launch Live Browser Security Lab &rarr;</a>
-      <a class="btn" href="./deck.html">View 10-Slide Investor Deck &rarr;</a>
-      <a class="btn" href="https://github.com/jdishongh3/trajectory-gap">GitHub: trajectory-gap (v1.0.0 GA)</a>
-      <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Inquiry">Apply: Q1 2027 Design Partner (5 Slots)</a>
+      <a class="btn btn-primary" href="./lab.html">Launch Web Crypto Security Lab &rarr;</a>
+      <a class="btn" href="./deck.html">Read 10-Slide Architecture Dossier &rarr;</a>
+      <a class="btn btn-emerald" href="https://github.com/jdishongh3/compaction-guard">CompactionGuard (3-Plane UDS)</a>
+      <a class="btn" href="https://github.com/jdishongh3/verievolve">VeriEvolve (Verification Sieve)</a>
     </div>
 
     <div class="kpi-strip">
       <div class="kpi">
         <div class="num" style="color:var(--emerald);">69 / 69</div>
-        <div class="lbl">CI Tests Green Across Python 3.10&ndash;3.12 (55 Core + 14 CompactionGuard + Hypothesis Fuzz)</div>
+        <div class="lbl">Core + CompactionGuard CI Tests Green + Hypothesis Fuzz (Py 3.10&ndash;3.12)</div>
       </div>
       <div class="kpi">
-        <div class="num" style="color:var(--accent);">12 + 16</div>
-        <div class="lbl">Zero-Side-Effect <code>doctor</code> &amp; Red-Team Controls Verified</div>
+        <div class="num" style="color:var(--accent);">12 + 16 + 12</div>
+        <div class="lbl">Verified Self-Audit &amp; Red-Team Vectors Across All 3 Flagship Runtimes</div>
       </div>
       <div class="kpi">
         <div class="num" style="color:var(--amber);">100.0%</div>
         <div class="lbl">Official MCP Registry Servers Missing Digest Pins (N = 100 Audit)</div>
       </div>
       <div class="kpi">
-        <div class="num" style="color:var(--violet);">0</div>
-        <div class="lbl">Heavy Framework Dependencies (Zero-Dep Crypto + Pydantic v2)</div>
+        <div class="num" style="color:var(--violet);">26 / 26</div>
+        <div class="lbl">Public Code Repositories Passing Automated CI with Verified SPDX Licenses</div>
       </div>
     </div>
 
-    <div class="card card-accent" style="margin-bottom:2rem;">
-      <h3 style="margin-bottom:0.4rem;">Empirical Official MCP Registry Audit (N = 100 Deduplicated Latest Servers)</h3>
-      <p>
-        Audited reproducibly via <code>scripts/audit_mcp_registry.py</code> against <code>registry.modelcontextprotocol.io/v0.1/servers</code>:
-        <strong>100.0% (100/100; 95% Wilson CI 96.3%&ndash;100.0%)</strong> lacked a cryptographic artifact/tool digest pin,
-        <strong>11.0% (11/100; 95% CI 6.3%&ndash;18.6%)</strong> requested ambient static env secrets or remote auth headers, and
-        <strong>2.0% (2/100; 95% CI 0.6%&ndash;7.0%)</strong> advertised high-privilege shell, database, or financial execution surfaces.
-        <a href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">View full reproducible audit &rarr;</a>
-      </p>
+    <h2>Three Flagship Reference Architectures</h2>
+    <div class="grid">
+      <article class="card card-emerald">
+        <h3>1. CompactionGuard (v1.0.1)</h3>
+        <p>
+          Privilege-separated <strong>3-plane UDS runtime</strong> (<code>policy.sock</code> / <code>control.sock</code>)
+          with OCI <code>seccomp-bpf</code> (<code>ENOSYS</code> on <code>clone3</code>/<code>io_uring_*</code>),
+          <code>O(1)</code> incremental taint cache, torn-tail <code>fsync</code> ledger recovery, <code>k-of-n</code>
+          SoD quorum, <strong>16/16</strong> red-team vectors, <code>ruff</code> + <code>mypy --strict</code>, and
+          AWS KMS / S3 <code>COMPLIANCE</code> WORM Terraform + IR Runbook.
+          <br /><a href="https://github.com/jdishongh3/compaction-guard">Inspect compaction-guard &rarr;</a>
+        </p>
+      </article>
+      <article class="card card-accent">
+        <h3>2. VeriEvolve (v1.0.0)</h3>
+        <p>
+          <strong>Deterministic verification sieve</strong> treating LLMs as untrusted proposal commodities behind
+          AST safety gates (<code>VE000</code>&ndash;<code>VE014</code>), rootless container &amp; isolated
+          <code>python -I</code> sandboxes, baseline-as-oracle differential tests, interleaved <code>AB/BA</code>
+          statistical &amp; PEP 669 bytecode evaluators, 3D MAP-Elites, <strong>12/12</strong> red-team blocks, and
+          SLSA v1.0 / SARIF provenance.
+          <br /><a href="https://github.com/jdishongh3/verievolve">Inspect verievolve &rarr;</a>
+        </p>
+      </article>
+      <article class="card">
+        <h3>3. The Trajectory Gap (v1.0.0)</h3>
+        <p>
+          Companion engine &amp; doctrine for <em>The Trajectory Gap</em> (ISBN <code>979-8-1541-3749-9</code>):
+          NIST P-256 SLSA v1.0 attested <code>mcp.lock</code>, CycloneDX 1.6 AI-BOM, SARIF 2.1.0 CI action,
+          Two-Room Pydantic Airlocks, <code>2-of-N</code> FIDO2 Passkey Quorum, Memory Rollback Vault, and sanitized
+          forensic brief <code>TG-FB-2026-01</code>.
+          <br /><a href="https://github.com/jdishongh3/trajectory-gap">Inspect trajectory-gap &rarr;</a>
+        </p>
+      </article>
     </div>
 
-    <h2>60-Second Enterprise Quickstart (<code>v1.0.0</code> GA)</h2>
+    <div class="grid-2">
+      <div class="card card-accent">
+        <h3>Empirical Official MCP Registry Audit (N = 100 Unique Latest Servers)</h3>
+        <p>
+          Reproducibly audited via <code>scripts/audit_mcp_registry.py</code> against <code>registry.modelcontextprotocol.io/v0.1/servers</code>:
+          <strong>100.0% (100/100; 95% Wilson CI 96.3%&ndash;100.0%)</strong> lacked a cryptographic digest pin,
+          <strong>11.0% (11/100; 95% CI 6.3%&ndash;18.6%)</strong> requested ambient static env secrets or auth headers, and
+          <strong>2.0% (2/100; 95% CI 0.6%&ndash;7.0%)</strong> exposed high-privilege shell, database, or financial tools.
+          <a href="https://github.com/jdishongh3/trajectory-gap/blob/main/reports/MCP_REGISTRY_AUDIT.md">View audit dataset &rarr;</a>
+        </p>
+      </div>
+      <div class="card">
+        <h3>Forensic Post-Mortem Brief (<code>TG-FB-2026-01</code>)</h3>
+        <p>
+          Sanitized diagnostic framework separating signal quality from execution drag, adverse markout, and missing
+          pre-commit execution invariants—mapping a decade of regulated adversarial fraud attribution and evidentiary
+          chain-of-custody directly to multi-turn agentic trajectory drift (<code>TCR@N</code>).
+          <a href="https://github.com/jdishongh3/trajectory-gap/blob/main/docs/forensic-briefs/TG-FB-2026-01.md">Read TG-FB-2026-01 &rarr;</a>
+        </p>
+      </div>
+    </div>
+
+    <h2>60-Second Verification Quickstart</h2>
     <pre><code>git clone https://github.com/jdishongh3/trajectory-gap.git
 cd trajectory-gap
 python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
@@ -199,81 +249,32 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
 ./.venv/bin/trajectory-gap verify --config examples/sample_mcp.json --lockfile mcp.lock \
   --attestation mcp.lock.att.json --public-key sec.pub.pem
 
-# 3. Run the automated Drop-In SDK + 2-of-2 Passkey Quorum + Rogue Wire TOCTOU demos
-./.venv/bin/python examples/live_sdk_adapter_demo.py
-./.venv/bin/python examples/live_rogue_wire_demo.py --auto-demo</code></pre>
+# 3. Run CompactionGuard 16-vector doctor &amp; 50-cycle 3-plane UDS latency benchmark
+./.venv/bin/pip install -e packages/compaction-guard
+./.venv/bin/compaction-triage doctor --json
+./.venv/bin/compaction-triage bench --cycles 50 --max-p99-ms 25.0 --json</code></pre>
 
-    <h2>Enterprise Control Plane Capabilities</h2>
-    <div class="grid">
-      <article class="card">
-        <h3>SLSA v1.0 + CycloneDX 1.6 &amp; SARIF</h3>
-        <p>Deterministic SHA-256 lockfiles signed with OpenSSL-interoperable <strong>NIST P-256 DSSE / SLSA v1.0</strong> attestations, <strong>CycloneDX 1.6 AI-BOM/CBOM</strong> JSON exports, and OASIS <strong>SARIF 2.1.0</strong> GitHub Code Scanning alerts.</p>
-      </article>
-      <article class="card">
-        <h3>Sync/Async SDK &amp; Two-Room Airlock</h3>
-        <p>5-line <code>@guard.protect_tool</code> / <code>@guard.protect_async_tool</code>, zero-dep OpenAI/Anthropic sync+async adapters &amp; <code>wrap_mcp_client_call</code> combining Two-Room Pydantic Airlocks with Policy-as-Code and TOCTOU-safe execution.</p>
-      </article>
-      <article class="card">
-        <h3>Persistent RBAC, Quorum &amp; K8s Kit</h3>
-        <p>Crash-safe SQLite WAL multi-tenant <code>tgk_*</code> API keys, <code>2-of-N</code> FIDO2 Passkey Quorum &amp; SoD, signed Slack/PagerDuty alerts, Prometheus <code>/metrics</code> + Grafana dashboard, and hardened non-root UID <code>10001</code> Docker/K8s manifests.</p>
-      </article>
-      <article class="card">
-        <h3>Stdio &amp; HTTP/SSE Edge MCP Proxy</h3>
-        <p>Sits inline in front of local stdio or remote Streamable-HTTP/SSE MCP servers. Verifies live <code>tools/list</code> SHA-256 digests to block mid-session rug pulls, exposes <code>/metrics</code> &amp; <code>/api/v1/traces</code>, and trips instant kill-switches.</p>
-      </article>
-      <article class="card">
-        <h3>Memory Rollback Vault &amp; 72h IR</h3>
-        <p>Blocks tainted Context Plane promotions into persistent agent memory, chains snapshots via SHA-256, traces transitive taint blast radius across namespaces, rolls back atomically, and exports HMAC-signed 72-hour IR bundles.</p>
-      </article>
-      <article class="card">
-        <h3>12-Control Self-Audit &amp; SIEM</h3>
-        <p>Zero-side-effect <code>trajectory-gap doctor</code> verification engine, 10-thread SQLite WAL replay-race chaos proof, Splunk/Sentinel CEF, MITRE ATLAS JSONL, OTLP/HTTP trace exports, and vendor-neutral <code>TCR@N</code> Wilson CI benchmarking.</p>
-      </article>
-    </div>
-
-    <div class="grid-2">
-      <article class="card card-emerald">
-        <h3>Companion Runtime: CompactionGuard (v1.0.1 GA)</h3>
-        <p>
-          Apache-2.0 three-plane Unix-socket airlock (<code>policy.sock</code> / <code>control.sock</code>) defeating
-          <strong>post-compaction constraint amnesia</strong> with an <code>O(1)</code> incremental taint cache,
-          monotonic HMAC <code>CapabilityBundle</code> chains, torn-tail crash recovery, <strong>16/16</strong>
-          red-team vectors, <code>compaction-triage bench</code>, pinned GitHub Action (<code>@v1.0.1</code>),
-          <code>ruff</code> + <code>mypy --strict</code>, and AWS S3 Object-Lock WORM IR runbook.
-          <a href="https://github.com/jdishongh3/compaction-guard">Explore CompactionGuard &rarr;</a>
-        </p>
-      </article>
-      <article class="card card-accent">
-        <h3>Published Engineering Doctrine (149 pp.)</h3>
-        <p>
-          Grounded in <em>The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security</em>
-          (ISBN <code>979-8-1541-3749-9</code>) by <strong>Jacob William Dishongh</strong>, alongside the open-source
-          <strong>24-repo Sovereign Security Architecture</strong> (part of <strong>27</strong> public GitHub repos,
-          <strong>26/26 CI green</strong>, including CompactionGuard &amp; VeriEvolve) spanning bare-metal x86-64
-          cryptography, Lean 4 proofs, and post-quantum MPC.
-          <a href="https://github.com/jdishongh3">Inspect @jdishongh3 architecture &rarr;</a>
-        </p>
-      </article>
-    </div>
-
-    <section class="partner-box">
-      <div class="tag">Enterprise Pilot Program &bull; Limited to 5 Engineering &amp; Security Teams</div>
-      <h3>Q1 2027 Founding Design Partner Program</h3>
+    <section class="governance-box">
+      <div class="tag">Open-Architecture Governance &bull; Clean Prior-Inventions (Exhibit A) Scope</div>
+      <h3>Leadership, Architecture &amp; Clean-IP Open-Source Boundaries</h3>
       <p>
-        Work directly with founder <strong>Jacob William Dishongh</strong> to deploy deterministic Two-Room Pydantic Airlocks,
-        SLSA v1.0 attested <code>mcp.lock</code> CI gates, CompactionGuard post-compaction isolation, weekly 30-trial
-        <code>TCR@N</code> regression suites, and hosted Slack/WebAuthn <code>TIER_3</code> Commit Relay protection across
-        one production agentic workflow in 90 days.
+        <strong>Jacob William Dishongh</strong> (<code>@jdishongh3</code>, Texas, USA) maintains TrajectoryGate Lab as
+        an open-architecture AI runtime security and deterministic verification portfolio under permissive
+        <strong>Apache-2.0 / MIT</strong> licenses with zero copyleft dependencies. Every repository carries an explicit
+        <code>GOVERNANCE_AND_IP.md</code> boundary supporting straightforward enterprise <code>Exhibit A</code>
+        prior-inventions scheduling for Principal / Staff AI Runtime Security roles, as well as selective advisory or
+        technology-integration inquiries.
       </p>
       <p style="margin-top:0.95rem;">
-        <a class="btn btn-partner" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Founding%20Design%20Partner%20Pilot">Request Design Partner Scope &amp; Pilot Terms &rarr;</a>
-        <a class="btn" style="margin-left:0.5rem;" href="./deck.html">Review 10-Slide Investor Deck &rarr;</a>
+        <a class="btn btn-primary" href="https://github.com/jdishongh3">View @jdishongh3 Executive Profile &rarr;</a>
+        <a class="btn" style="margin-left:0.5rem;" href="https://github.com/jdishongh3/compaction-guard/blob/main/GOVERNANCE_AND_IP.md">Read GOVERNANCE_AND_IP.md &rarr;</a>
+        <a class="btn" style="margin-left:0.5rem;" href="./deck.html">Open 10-Slide Architecture Dossier &rarr;</a>
       </p>
     </section>
 
     <footer>
-      <span>&copy; 2026 TrajectoryGate &bull; Jacob William Dishongh (<a href="https://github.com/jdishongh3">@jdishongh3</a>)</span>
-      <span>MIT / Apache-2.0 Open-Core &bull; ISBN 979-8-1541-3749-9 &bull; Texas, USA</span>
+      <span>&copy; 2026 TrajectoryGate Lab &bull; Jacob William Dishongh (<a href="https://github.com/jdishongh3">@jdishongh3</a>)</span>
+      <span>Apache-2.0 / MIT Open Architecture &bull; ISBN 979-8-1541-3749-9 &bull; Texas, USA</span>
     </footer>
   </main>
 </body>

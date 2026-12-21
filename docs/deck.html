@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate (v1.0.0 GA) — Seed VC &amp; Strategic Acquirer Pitch Deck</title>
-  <meta name="description" content="10-Slide Interactive Seed VC & Strategic Acquirer Pitch Deck for TrajectoryGate (trajectory-gap v1.0.0 GA): 12-Control Doctor, CycloneDX 1.6 AI-BOM, P-256 SLSA v1.0 Attested mcp.lock, Persistent Multi-Tenant RBAC, Sync/Async SDK, SARIF 2.1.0 & K8s/Prometheus." />
+  <title>TrajectoryGate Lab — Technical Architecture &amp; Verification Dossier</title>
+  <meta name="description" content="10-Slide Interactive Technical Architecture & Verification Dossier for TrajectoryGate Lab: CompactionGuard 3-Plane UDS Airlock, VeriEvolve Verification Sieve, SLSA v1.0 mcp.lock, 2-of-N Passkey Quorum, Forensic Brief TG-FB-2026-01, and Exhibit A Clean-IP Governance." />
   <style>
     :root {
       --bg: #070b14;
@@ -258,7 +258,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="dot"></span>
-      <span>TrajectoryGate <strong>v1.0.0 GA</strong> &bull; Seed &amp; Strategic Acquirer Deck</span>
+      <span>TrajectoryGate Lab &bull; Technical Architecture &amp; Verification Dossier</span>
     </div>
     <div class="nav-controls">
       <a class="btn" href="./index.html">&larr; Landing Page</a>
@@ -275,17 +275,18 @@
     <!-- SLIDE 1 -->
     <section class="slide active" data-slide="1">
       <div>
-        <div class="slide-kicker">Slide 01 &bull; Category Definition &amp; Hook</div>
-        <h1>TrajectoryGate</h1>
+        <div class="slide-kicker">Slide 01 &bull; Architectural Thesis</div>
+        <h1>TrajectoryGate Lab</h1>
         <p class="lead">
-          <strong>Duo Security + <code>package-lock.json</code> for every irreversible action an AI agent takes.</strong><br />
-          Deterministic supply-chain lockfiles (<code>mcp.lock</code>), live JSON-RPC MCP rug-pull proxy enforcement,
-          out-of-band parameter-bound <code>TIER_3</code> commit authority, and hash-chained Memory Plane forensic rollback.
+          <strong>Deterministic containment, kernel sandboxing, and cryptographic auditability for tool-using AI systems.</strong><br />
+          Open-architecture reference runtimes pairing SLSA v1.0 <code>mcp.lock</code> supply-chain pinning, 3-plane Unix-socket
+          post-compaction airlocks (<code>compaction-guard</code>), deterministic code verification sieves (<code>verievolve</code>),
+          and hash-chained forensic rollback.
         </p>
         <div class="pill-row">
-          <span class="pill pill-green">MIT Production GA: trajectory-gap v1.0.0</span>
-          <span class="pill">69/69 Core + CompactionGuard Tests Green + Hypothesis Fuzz (Py 3.10&ndash;3.12)</span>
-          <span class="pill pill-amber">12/12 Doctor + 16/16 Red-Team Controls Verified</span>
+          <span class="pill pill-green">Apache-2.0 / MIT Open-Architecture Reference Lab</span>
+          <span class="pill">69/69 Core + CompactionGuard Tests + Hypothesis Fuzz (Py 3.10&ndash;3.12)</span>
+          <span class="pill pill-amber">12 + 16 + 12 Verified Doctor &amp; Red-Team Controls</span>
           <span class="pill">Monograph: The Trajectory Gap (149 pp., ISBN 979-8-1541-3749-9)</span>
         </div>
         <div class="grid-3">
@@ -304,7 +305,7 @@
         </div>
       </div>
       <div class="slide-foot">
-        <span>Founder: Jacob William Dishongh (@jdishongh3) &bull; Texas, USA</span>
+        <span>Jacob William Dishongh (@jdishongh3) &bull; Principal / Staff AI Runtime Security Architect &bull; Texas, USA</span>
         <span>github.com/jdishongh3/trajectory-gap &bull; Slide 1 / 10</span>
       </div>
     </section>
@@ -414,8 +415,8 @@
               <p>MCP registries verify <strong>namespace ownership</strong>, not artifact SHA-256 immutability, tool-description integrity, or least-privilege runtime bounds. <strong>100% of audited unique servers</strong> can mutate tool definitions between approval and invocation.</p>
             </div>
             <div class="card">
-              <h3>Market Whitespace After 2026 M&amp;A</h3>
-              <p>OpenAI's acquisition of <strong>Promptfoo</strong> (Mar 2026) and Snyk's acquisition of <strong>Invariant Labs</strong> left Fortune 500 CISOs needing an independent, <strong>provider-neutral</strong> multi-turn CI benchmark and runtime commit-authority control plane.</p>
+              <h3>Why Provider-Neutral Runtime Boundaries Matter</h3>
+              <p>Point-in-time prompt classifiers and vendor-coupled evaluation wrappers cannot enforce execution invariants across heterogeneous model fleets. Security teams need <strong>deterministic, inspectable runtime boundaries</strong> independent of whichever LLM proposes the next tool call.</p>
             </div>
           </div>
         </div>
@@ -475,19 +476,19 @@
         </div>
         <div class="grid-2">
           <div class="card">
-            <h3>Bottom-Up Open-Source Wedge (MIT)</h3>
+            <h3>Supply-Chain &amp; Execution Core (MIT / Apache-2.0)</h3>
             <ul>
-              <li><code>trajectory-gap doctor</code> / <code>lock</code> / <code>attest</code> / <code>bom</code> / <code>verify --sarif-out</code> + GitHub Action (<code>uses: jdishongh3/trajectory-gap@v1.0.0</code>).</li>
+              <li><code>trajectory-gap doctor</code> / <code>lock</code> / <code>attest</code> / <code>bom</code> / <code>verify --sarif-out</code> + pinned GitHub Action (<code>uses: jdishongh3/trajectory-gap@v1.0.0</code>).</li>
               <li>Policy-as-Code, <code>k-of-n</code> FIDO2 Passkey Quorum &amp; SoD, stdio/HTTP-SSE proxies, SQLite WAL ledger &amp; CEF/OTLP SIEM export.</li>
-              <li><code>TwoRoomAirlock</code>, companion <strong>CompactionGuard v1.0.1 GA</strong> (<code>policy.sock</code>/<code>control.sock</code>, <code>O(1)</code> taint cache, <code>@v1.0.1</code> action &amp; S3 WORM), &amp; <code>TCR@N</code> CI harness.</li>
+              <li><code>TwoRoomAirlock</code>, companion <strong>CompactionGuard v1.0.1</strong> (<code>policy.sock</code>/<code>control.sock</code>, <code>O(1)</code> taint cache, <code>@v1.0.1</code> action &amp; S3 WORM), &amp; <code>TCR@N</code> CI harness.</li>
             </ul>
           </div>
           <div class="card card-green">
-            <h3>Enterprise Paid Control Plane (SaaS / VPC)</h3>
+            <h3>Kerckhoffs&rsquo;s Principle &amp; Deployment Topology</h3>
             <ul>
-              <li>Hosted WebAuthn Passkey / Slack Block Kit <code>TIER_3</code> Commit Authority &amp; RBAC.</li>
-              <li>Global MCP Rug-Pull Threat Feed &amp; Fleet-Wide Kill-Switch across developer CLIs.</li>
-              <li>Enterprise Memory Plane Snapshot Vault, SIEM trace lineage &amp; 72h IR export.</li>
+              <li>Zero hidden detection heuristics: every security guarantee derives from deterministic schemas, OS/IPC process separation, and standard cryptography.</li>
+              <li>Self-hosted Docker/Kubernetes kits with non-root UID <code>10001</code>, read-only rootfs, OCI <code>seccomp-bpf</code>, and Prometheus <code>/metrics</code>.</li>
+              <li>Permissive MIT / Apache-2.0 boundaries documented in <code>GOVERNANCE_AND_IP.md</code> for frictionless enterprise review.</li>
             </ul>
           </div>
         </div>
@@ -556,46 +557,46 @@
     <!-- SLIDE 6 -->
     <section class="slide" data-slide="6">
       <div>
-        <div class="slide-kicker">Slide 06 &bull; Business Model &amp; GTM</div>
-        <h2>Developer-Led Land &rarr; $2,500/mo Pilot &rarr; Enterprise Control Plane</h2>
+        <div class="slide-kicker">Slide 06 &bull; Pragmatic Blast-Radius Underwriting</div>
+        <h2>Enterprise Risk-Tiered Adoption Model (Paved Roads, Not Blanket Friction)</h2>
         <div class="grid-3" style="margin-top:0.6rem;">
           <div class="card">
-            <div class="pill" style="display:inline-block; margin-bottom:0.75rem;">Stage 1 &bull; Free OSS Land</div>
-            <h3>CI Action &amp; CLI Wedge</h3>
-            <div class="stat-num" style="color:var(--cyan);">$0</div>
-            <p class="stat-label" style="margin-bottom:0.7rem;">MIT License &bull; Zero-Friction PR Gate</p>
+            <div class="pill" style="display:inline-block; margin-bottom:0.75rem;">Tier 2 &bull; Low-Risk Copilots</div>
+            <h3>In-Process Telemetry</h3>
+            <div class="stat-num" style="color:var(--cyan);">&lt;0.1 ms</div>
+            <p class="stat-label" style="margin-bottom:0.7rem;">Read-Only Q&amp;A &amp; Internal Lookup Assistants</p>
             <ul>
-              <li>DevSecOps engineers add <code>uses: jdishongh3/trajectory-gap@v1.0.0</code> (SLSA v1.0 + CycloneDX 1.6 + SARIF 2.1.0) to pin <code>mcp.json</code>.</li>
-              <li>Live <code>inspect</code> &amp; <code>proxy</code> embed in Claude Code, Cursor, Gemini CLI, and <code>goose</code>.</li>
-              <li>Inbound CISO pipeline from empirical MCP Registry audits &amp; Show HN distribution.</li>
+              <li>In-process <code>PolicyPin</code> + <code>SignedPolicyGate</code> constraint evaluation outside prompt text.</li>
+              <li>W3C OpenTelemetry span emission (<code>TelemetryTracer</code>) into existing observability pipelines.</li>
+              <li>Zero sidecar containers, zero developer workflow friction.</li>
             </ul>
           </div>
           <div class="card card-green">
-            <div class="pill pill-green" style="display:inline-block; margin-bottom:0.75rem;">Stage 2 &bull; Q1 2027 Cohort</div>
-            <h3>Founding Design Partners</h3>
-            <div class="stat-num" style="color:var(--emerald);">$2,500<span style="font-size:1rem;">/mo</span></div>
-            <p class="stat-label" style="margin-bottom:0.7rem;">90-Day Pilot ($7,500) &bull; 5 Slots = $150k ARR</p>
+            <div class="pill pill-green" style="display:inline-block; margin-bottom:0.75rem;">Tier 1 &bull; Standard Workflows</div>
+            <h3>Single-Socket Sidecar</h3>
+            <div class="stat-num" style="color:var(--emerald);">~0.07 ms</div>
+            <p class="stat-label" style="margin-bottom:0.7rem;">Authenticated Ticketing, CRM &amp; Bounded Writes</p>
             <ul>
-              <li>1 production workflow: up to 25 MCP connectors, 1 Airlock, 5 <code>TIER_3</code> gated tools, weekly <code>TCR@30</code> runs.</li>
-              <li><strong>100% Rollover Credit</strong> toward Year-1 subscription at a locked <strong>40% Founding Partner discount</strong>.</li>
-              <li>Clean IP boundary: partner owns 100% of data &amp; schemas; zero training on customer prompts.</li>
+              <li><code>compaction-sidecar</code> on <code>policy.sock</code> isolates signing keys from worker memory.</li>
+              <li><code>OutOfBandSemanticVerifier</code> (SSRF/SQLi/Unicode) + <code>O(1)</code> <code>IncrementalTaintCache</code>.</li>
+              <li>Append-only hash-chained ledger with AWS S3 <code>GOVERNANCE</code> retention.</li>
             </ul>
           </div>
           <div class="card card-highlight">
-            <div class="pill pill-amber" style="display:inline-block; margin-bottom:0.75rem;">Stage 3 &bull; Scale</div>
-            <h3>Enterprise Control Plane</h3>
-            <div class="stat-num" style="color:var(--amber);">$36k&ndash;$120k<span style="font-size:1rem;">/yr</span></div>
-            <p class="stat-label" style="margin-bottom:0.7rem;">VPC / Hosted SaaS &bull; Per Connector &amp; Commit Tier</p>
+            <div class="pill pill-amber" style="display:inline-block; margin-bottom:0.75rem;">Tier 0 &bull; High-Consequence</div>
+            <h3>Full 3-Plane + WORM</h3>
+            <div class="stat-num" style="color:var(--amber);">~1.35 ms</div>
+            <p class="stat-label" style="margin-bottom:0.7rem;">IAM/DB Mutations, Treasury &amp; Regulated PII</p>
             <ul>
-              <li>Multi-team Passkey/WebAuthn &amp; Slack <code>TIER_3</code> commit approvals + SSO/RBAC.</li>
-              <li>Fleet-wide live MCP proxy telemetry, global rug-pull threat feed &amp; instant kill-switch.</li>
-              <li>Hash-chained Memory Rollback Vault &amp; SIEM/SOAR 72-hour forensic compliance export.</li>
+              <li>Full 3-plane UDS separation (<code>worker</code> / <code>policy.sock</code> / <code>control.sock</code>) + OCI <code>seccomp-bpf</code>.</li>
+              <li>Single-use <code>DispatchLease</code> + <code>k-of-n</code> SoD CISO Quorum + <code>fsync</code> torn-tail crash recovery.</li>
+              <li>ARN-bound AWS KMS + S3 Object-Lock <code>COMPLIANCE</code> WORM notarization &amp; IR Runbook.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Zero-waste GTM: $0 burn until Trigger #1 design partner or SAFE executes</span>
+        <span>Calibrated engineering judgment: match isolation overhead directly to blast radius</span>
         <span>Slide 6 / 10</span>
       </div>
     </section>
@@ -603,36 +604,42 @@
     <!-- SLIDE 7 -->
     <section class="slide" data-slide="7">
       <div>
-        <div class="slide-kicker">Slide 07 &bull; Competitive Landscape &amp; M&amp;A Velocity</div>
-        <h2>Wave 1 Prompt Firewalls Consolidated; Execution &amp; Memory Remain Unclaimed</h2>
+        <div class="slide-kicker">Slide 07 &bull; Engineering Scar Tissue &amp; Non-Obvious Seams</div>
+        <h2>OS, Cloud-IAM &amp; Durability Details That Separate Prototypes from Production</h2>
         <table>
           <thead>
             <tr>
-              <th>Acquired Company</th>
-              <th>Acquirer</th>
-              <th>Timing / Multiple Signal</th>
-              <th>Layer Covered</th>
+              <th>Failure Seam</th>
+              <th>Naive Implementation Trap</th>
+              <th>Deterministic Fix Shipped in TrajectoryGate Lab</th>
             </tr>
           </thead>
           <tbody>
-            <tr><td><strong>Lakera</strong></td><td>Check Point</td><td>~$300M (2025)</td><td>Turn-1 Prompt Firewall / Classifier</td></tr>
-            <tr><td><strong>Prompt Security</strong></td><td>SentinelOne</td><td>~$180M (2025)</td><td>Browser / GenAI Usage DLP &amp; Prompt Guard</td></tr>
-            <tr><td><strong>CalypsoAI</strong></td><td>F5</td><td>~$180M (2025)</td><td>Enterprise LLM Gateway / Moderation</td></tr>
-            <tr><td><strong>Invariant Labs</strong></td><td>Snyk</td><td>74 days post-OSS launch (2025)</td><td>MCP Static Scanning &amp; Guardrails</td></tr>
-            <tr><td><strong>Promptfoo</strong></td><td>OpenAI</td><td>Mar 2026 (Vendor-Locked)</td><td>Red-Teaming / Eval CLI</td></tr>
-            <tr><td><strong>Crimson Ray &amp; Clutch</strong></td><td>Cisco/Splunk &amp; Palo Alto</td><td>Dec 2026 (6 mos post-founding)</td><td>AI Telemetry &amp; Non-Human Identity</td></tr>
+            <tr>
+              <td><strong>OCI <code>seccomp-bpf</code> &amp; <code>glibc</code> Threads</strong></td>
+              <td>Blocking <code>clone3</code> with default <code>EPERM (1)</code> breaks <code>pthread_create</code> in containerized Python.</td>
+              <td>Explicitly return <code>ENOSYS (38)</code> on <code>clone3</code> and <code>io_uring_*</code> so <code>glibc</code> falls back cleanly to <code>clone</code> while neutralizing async <code>io_uring</code> bypass rings.</td>
+            </tr>
+            <tr>
+              <td><strong>S3 WORM Bucket Control-Plane IAM</strong></td>
+              <td>Using <code>aws:ResourceTag</code> conditions on S3 bucket-level policies fails open on several control-plane APIs.</td>
+              <td>Bind <code>DenyInsecureTransport</code> &amp; delete/bypass denials directly to deterministic bucket ARNs, paired with <code>kms:UntagResource</code> / <code>DisableKey</code> denies.</td>
+            </tr>
+            <tr>
+              <td><strong>OOM Power-Loss Torn Ledger Tails</strong></td>
+              <td>Crashing mid-write leaves a partial JSON line that bricks naive strict log readers or tempts operators to skip verification.</td>
+              <td><code>HashChainedAuditLog(recover_existing=True)</code> runs atomic <code>ftruncate</code>+<code>fsync</code> to the last newline while still failing closed on committed-row tampering.</td>
+            </tr>
+            <tr>
+              <td><strong>50-Cycle Compaction Latency Creep</strong></td>
+              <td>Re-scanning entire conversation histories on every summarization cycle scales quadratically across long sessions.</td>
+              <td>Eager <code>O(1)</code> <code>IncrementalTaintCache</code> with retroactive de-tainting holds P99 compaction audit latency at <code>~0.07 ms</code> across 50+ cycles.</td>
+            </tr>
           </tbody>
         </table>
-        <div class="card card-highlight" style="margin-top:1.1rem;">
-          <h3>TrajectoryGate's Unclaimed Quadrant</h3>
-          <p style="margin:0;">
-            Every Wave 1 exit clustered around <strong>text inspection</strong> or <strong>static discovery</strong>.
-            TrajectoryGate owns the deterministic runtime stack: <strong>Live JSON-RPC MCP Lockfile Pinning + Out-of-Band Parameter-Bound <code>TIER_3</code> Commit Authority + Hash-Chained Memory Plane Cyber Recovery</strong> — remaining 100% vendor-neutral across OpenAI, Anthropic, Gemini, and local weights.
-          </p>
-        </div>
       </div>
       <div class="slide-foot">
-        <span>Category consolidation proves urgent CISO &amp; platform buyer demand</span>
+        <span>Every invariant verified continuously in GitHub Actions (ruff + mypy --strict + pytest + Hypothesis)</span>
         <span>Slide 7 / 10</span>
       </div>
     </section>
@@ -640,40 +647,31 @@
     <!-- SLIDE 8 -->
     <section class="slide" data-slide="8">
       <div>
-        <div class="slide-kicker">Slide 08 &bull; Strategic Acquirer Fit</div>
-        <h2>Three Natural Strategic Acquirer Archetypes</h2>
-        <div class="grid-3" style="margin-top:0.8rem;">
+        <div class="slide-kicker">Slide 08 &bull; Companion Verification &amp; Forensic Diagnostics</div>
+        <h2>Deterministic Code Sieves (<code>VeriEvolve</code>) &amp; Forensic Brief <code>TG-FB-2026-01</code></h2>
+        <div class="grid-2" style="margin-top:0.8rem;">
           <div class="card card-highlight">
-            <h3>1. Identity &amp; PAM Leaders</h3>
-            <p><strong>CyberArk &bull; Okta &bull; 1Password &bull; Teleport</strong></p>
+            <h3>VeriEvolve — Verification Sieve for Untrusted Code</h3>
+            <p><strong>github.com/jdishongh3/verievolve</strong> (Apache-2.0)</p>
             <ul>
-              <li>Extends human MFA, Passkeys, and Privileged Access Management directly to non-human <code>TIER_3</code> agent tool commits.</li>
-              <li>Turns parameter-bound single-use HMAC approvals into an auditable identity-governance primitive for autonomous financial &amp; prod workflows.</li>
-              <li>Directly closes the machine-identity TOCTOU gap.</li>
-            </ul>
-          </div>
-          <div class="card">
-            <h3>2. Edge &amp; Observability Platforms</h3>
-            <p><strong>Cloudflare &bull; Datadog &bull; CrowdStrike</strong></p>
-            <ul>
-              <li>Embeds <code>mcp.lock</code> SHA-256 verification and SSRF/docstring-shadowing enforcement directly inline inside AI Gateway / Workers remote MCP.</li>
-              <li>Streams Four-Plane taint-to-commit trace lineage into APM &amp; SIEM pipelines at line rate.</li>
-              <li>Replaces reactive alerts with deterministic edge kill-switches.</li>
+              <li>Treats LLMs as untrusted proposal commodities inside fenced <code>EVOLVE-BLOCK</code> diffs.</li>
+              <li>Enforces 15 AST static safety rules (<code>VE000</code>&ndash;<code>VE014</code>) before execution, then runs inside rootless Podman/Docker or isolated <code>python -I</code> sandboxes.</li>
+              <li>Defeats reward hacking via baseline-as-oracle differential tests, interleaved <code>AB/BA</code> Student&rsquo;s <em>t</em>-tests, PEP 669 instruction metering, 3D MAP-Elites, and SLSA/SARIF attestation (<strong>12/12</strong> red-team blocks).</li>
             </ul>
           </div>
           <div class="card card-green">
-            <h3>3. Cyber Recovery &amp; Resilience</h3>
-            <p><strong>Rubrik &bull; Cohesity &bull; Veeam</strong></p>
+            <h3>Forensic Brief <code>TG-FB-2026-01</code> — Markout &amp; Custody</h3>
+            <p><strong>docs/forensic-briefs/TG-FB-2026-01.md</strong> (Sanitized)</p>
             <ul>
-              <li>Agentic persistent memory &amp; vector stores are the next enterprise ransomware / poisoning recovery surface.</li>
-              <li><code>MemoryRollbackVault</code> adds hash-chained point-in-time checkpoints, transitive taint blast-radius graphs, and signed 72-hour forensic IR bundles.</li>
-              <li>Unlocks a net-new AI Cyber-Recovery SKU for Fortune 500 boards.</li>
+              <li>Decomposes autonomous loop degradation into signal quality, latency markout, structural cost drag, and unchecked boundary faults.</li>
+              <li>Connects a decade of regulated adversarial fraud attribution and evidentiary chain-of-custody directly to multi-turn trajectory drift (<code>TCR@N</code>).</li>
+              <li>Maps every diagnostic finding to inspectable pre-commit cryptographic controls, <code>OSC-52</code> terminal sanitization, and WORM IR SOPs.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Clean-IP MIT core + zero copyleft dependencies = M&amp;A diligence ready</span>
+        <span>Zero hidden algorithms: full Kerckhoffs transparency across verification and forensic tooling</span>
         <span>Slide 8 / 10</span>
       </div>
     </section>
@@ -681,31 +679,31 @@
     <!-- SLIDE 9 -->
     <section class="slide" data-slide="9">
       <div>
-        <div class="slide-kicker">Slide 09 &bull; Founder Pedigree &amp; Systems Depth</div>
+        <div class="slide-kicker">Slide 09 &bull; Principal Architect Pedigree &amp; Systems Depth</div>
         <h2>Jacob William Dishongh (@jdishongh3) &mdash; Full-Stack Adversarial Architect</h2>
         <div class="grid-2">
           <div class="card">
-            <h3>Real-World Adversarial &amp; Forensic Pedigree</h3>
+            <h3>Adversarial Forensics &amp; Security Research Pedigree</h3>
             <ul>
-              <li><strong>16+ Years Adversarial Attribution:</strong> Co-built a national Commercial Fire/Theft &amp; electronic-tampering specialty investigation unit from scratch.</li>
-              <li><strong>Published Author:</strong> <em>The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security</em> (149 pp., ISBN <code>979-8-1541-3749-9</code>).</li>
-              <li><strong>Mobile &amp; Systems Security Researcher:</strong> Hardened endpoint forensics, high-throughput Python data pipelines, and formal security verification.</li>
+              <li><strong>Regulated Adversarial Investigations:</strong> Over a decade reconstructing physical/electronic tampering, commercial fraud attribution, and executive crisis playbooks for evidentiary chain-of-custody.</li>
+              <li><strong>Independent Vulnerability Research:</strong> Submitted triaged AI security and alignment-boundary vulnerability findings (including external reports to Google).</li>
+              <li><strong>Published Technical Author:</strong> <em>The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security</em> (149 pp., ISBN <code>979-8-1541-3749-9</code>).</li>
               <li><strong>Education:</strong> The University of Texas at Austin (Economics &amp; Government).</li>
             </ul>
           </div>
           <div class="card card-highlight">
-            <h3>Proof of Execution: 24-Repo Sovereign Stack (27 Public Repos, 26/26 CI Green)</h3>
+            <h3>Proof of Execution: 26/26 CI-Green Verification &amp; Security Repos</h3>
             <ul>
               <li><strong>Silicon &amp; Kernel (L0&ndash;L8):</strong> Bare-metal x86-64 Assembly PQC (<code>sigil-asm</code>, <code>lattice-asm</code>, <code>signet-pq-asm</code>), Go Landlock/seccomp (<code>agentcage</code>), C11 DIFT VM (<code>ironvm-c</code>), C++20 415 MB/s DFA firewall (<code>laminar-cpp</code>), and Java 21/25 RASP (<code>bytewarden-java</code>).</li>
-              <li><strong>Agentic Control Plane (L9&ndash;L13 + Companions):</strong> <strong><code>trajectory-gap v1.0.0 GA</code></strong> + <strong><code>compaction-guard v1.0.1 GA</code></strong>, Dual-Lattice IFC (<code>mcp-lattice</code>), Macaroons (<code>capchain</code>), Bounded Model Checker (<code>flowproof</code>), ATT&amp;CK&times;ATLAS correlator (<code>purpletrace</code>), and <code>verievolve</code>.</li>
+              <li><strong>Agentic Control Plane &amp; Verification (Flagships):</strong> <strong><code>compaction-guard v1.0.1</code></strong>, <strong><code>verievolve v1.0.0</code></strong>, <strong><code>trajectory-gap v1.0.0</code></strong>, Dual-Lattice IFC (<code>mcp-lattice</code>), Macaroons (<code>capchain</code>), Bounded Model Checker (<code>flowproof</code>), and ATT&amp;CK&times;ATLAS correlator (<code>purpletrace</code>).</li>
               <li><strong>Formal Proofs &amp; Post-Quantum (L14&ndash;L22):</strong> Lean 4 kernel-verified policy compiler (<code>proofgate-lean</code>, 57 theorems, 0 sorry), safe-Rust <code>zk-STARK</code> (<code>zk-trajectory</code>), Zig TFHE FHE (<code>blindgate-fhe</code>), and C11 AVX2 3-of-5 Threshold PQ MPC (<code>cerberus-pq</code>).</li>
-              <li><strong>Unified Operating Console:</strong> <code>aegis-omni</code> unifying all 24 sovereign stack repos across 6 Defense Planes and 10 languages with OpenSSL 3.6.5 <code>ML-DSA-65</code> Merkle receipts.</li>
+              <li><strong>Unified Operating Console:</strong> <code>aegis-omni</code> unifying the 24-repo vertical stack across 6 Defense Planes and 10 languages with OpenSSL 3.6.5 <code>ML-DSA-65</code> Merkle receipts.</li>
             </ul>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Every layer built, verified with CI green, and live on github.com/jdishongh3</span>
+        <span>Every layer built, verified with CI green (26/26), and live on github.com/jdishongh3</span>
         <span>Slide 9 / 10</span>
       </div>
     </section>
@@ -713,39 +711,40 @@
     <!-- SLIDE 10 -->
     <section class="slide" data-slide="10">
       <div>
-        <div class="slide-kicker">Slide 10 &bull; The Ask &amp; 12-Month Milestones</div>
-        <h2>Q1 2027 Design Partner Cohort &rarr; $1.0M&ndash;$1.5M Pre-Seed SAFE</h2>
+        <div class="slide-kicker">Slide 10 &bull; Open-Architecture Governance &amp; Engagement Scope</div>
+        <h2>Principal / Staff AI Runtime Security Leadership &amp; Clean-IP Boundaries</h2>
         <div class="grid-2" style="margin-top:0.75rem;">
           <div class="card card-green">
-            <h3>Immediate Q1 2027 Targets (Bootstrap / Trigger Gate)</h3>
+            <h3>Primary Focus — Principal / Staff W-2 Roles (Remote or Texas)</h3>
             <ul>
-              <li><strong>5 Founding Design Partners</strong> at <code>$2,500/mo</code> (90-day pilots &rarr; <strong>$150k annualized pilot run-rate</strong>) across autonomous AP/finance, MCP hubs, and agent platforms.</li>
-              <li><strong>1,500+ GitHub Stars / CI Installs</strong> driven by <code>mcp.lock</code> GitHub Action, live <code>trajectory-gap proxy</code>, and recurring Official MCP Registry empirical audits.</li>
-              <li><strong>Trigger-Gated Incorporation:</strong> Zero-waste Delaware C-Corp + 83(b) + clean IP assignment triggered strictly upon Design Partner #1 or SAFE commitment.</li>
+              <li>Available for senior IC or architectural leadership roles owning <strong>AI runtime security, agentic sandboxing, verification sieves, and trust infrastructure</strong>.</li>
+              <li>Clean <strong><code>Exhibit A</code> Prior-Inventions Boundary:</strong> Every TrajectoryGate Lab repository is independently authored, version-tagged, and licensed under permissive <strong>Apache-2.0 / MIT</strong> terms (<code>GOVERNANCE_AND_IP.md</code>) with zero copyleft contamination.</li>
+              <li>Hands-on execution across Python, Go, Rust, C/C++20, Linux kernel primitives, and cloud WORM governance.</li>
             </ul>
           </div>
           <div class="card card-highlight">
-            <h3>12-Month Post-Pre-Seed Execution Plan ($1.0M&ndash;$1.5M SAFE)</h3>
+            <h3>Selective Advisory &amp; Technology Licensing Optionality</h3>
             <ul>
-              <li><strong>Team (2&rarr;3):</strong> Recruit 1 Principal Rust/Go Proxy &amp; Edge Systems Co-Founder/Engineer to ship sub-millisecond Streamable-HTTP/SSE edge enforcement.</li>
-              <li><strong>Enterprise GA:</strong> Multi-tenant WebAuthn Passkey mobile approvals, Slack/Teams/PagerDuty relays, SSO/RBAC, and managed Memory Rollback Vault.</li>
-              <li><strong>Compliance &amp; ARR:</strong> SOC 2 Type I certification and conversion of Founding Pilots to <strong>$500k&ndash;$1M ARR</strong> Enterprise Control Plane contracts.</li>
+              <li>Open-architecture reference modules remain freely inspectable and reproducible by enterprise security teams under Apache-2.0 / MIT.</li>
+              <li>Select architecture reviews, technical advisory engagements, or strategic technology/licensing discussions around TrajectoryGate Lab modules are welcome via direct GitHub or LinkedIn outreach.</li>
+              <li>Live interactive cryptographic verification available in the zero-backend Browser Security Lab.</li>
             </ul>
           </div>
         </div>
         <div class="card" style="margin-top:1.1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
           <div>
-            <h3 style="margin-bottom:0.25rem;">Schedule a Live 15-Minute Architecture Walkthrough</h3>
-            <p style="margin:0;">Watch the live <code>$48,500</code> rogue wire interception, live MCP rug-pull proxy block, and Memory Vault rollback in real time.</p>
+            <h3 style="margin-bottom:0.25rem;">Inspect the Code, Benchmarks &amp; Live Cryptographic Lab</h3>
+            <p style="margin:0;">Every claim in this dossier maps directly to runnable unit tests, CI workflows, and open-source reference primitives.</p>
           </div>
           <div style="display:flex; gap:0.65rem; flex-wrap:wrap;">
-            <a class="btn btn-accent" href="mailto:jdishongh@gmail.com?subject=TrajectoryGate%20Design%20Partner%20%2F%20Pre-Seed%20Walkthrough">Email Founder &rarr;</a>
-            <a class="btn" href="https://github.com/jdishongh3/trajectory-gap">Inspect Repo (v1.0.0 GA)</a>
+            <a class="btn btn-accent" href="https://github.com/jdishongh3">GitHub Profile (@jdishongh3) &rarr;</a>
+            <a class="btn" href="./lab.html">Open Web Crypto Lab</a>
+            <a class="btn" href="https://github.com/jdishongh3/compaction-guard">CompactionGuard</a>
           </div>
         </div>
       </div>
       <div class="slide-foot">
-        <span>Jacob William Dishongh &bull; jdishongh@gmail.com &bull; github.com/jdishongh3/trajectory-gap</span>
+        <span>Jacob William Dishongh (@jdishongh3) &bull; TrajectoryGate Lab &bull; github.com/jdishongh3/trajectory-gap</span>
         <span>Slide 10 / 10</span>
       </div>
     </section>

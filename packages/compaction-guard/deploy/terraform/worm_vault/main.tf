@@ -149,6 +149,17 @@ resource "aws_iam_role_policy" "append_only_notarizer_policy" {
         Effect   = "Allow"
         Action   = ["kms:GenerateDataKey", "kms:Encrypt"]
         Resource = aws_kms_key.worm_ledger_cmk.arn
+      },
+      {
+        Sid    = "DenyKmsTamperAndUntag"
+        Effect = "Deny"
+        Action = [
+          "kms:UntagResource",
+          "kms:DisableKey",
+          "kms:ScheduleKeyDeletion",
+          "kms:PutKeyPolicy"
+        ]
+        Resource = aws_kms_key.worm_ledger_cmk.arn
       }
     ]
   })

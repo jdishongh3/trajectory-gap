@@ -7,7 +7,7 @@
 By design, this public repository **excludes**:
 - Live adversarial multi-turn prompt-elicitation corpora and model-specific jailbreak payloads
 - Unpatched third-party vendor or protocol vulnerability reproduction scripts
-- Hosted multi-tenant production signing keys and proprietary enterprise anomaly heuristics
+- Hosted multi-tenant production signing keys and deployment-specific private configurations
 
 ## Covered Security Surfaces (`v1.0.0` GA)
 

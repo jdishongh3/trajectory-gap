@@ -188,6 +188,18 @@ class TestCompactionRecoveryAndAction(unittest.TestCase):
         self.assertIn("recover_existing=True", runbook)
         self.assertIn("OSC-52", runbook)
 
+        # Governance, performance budgets & OCI seccomp ENOSYS(38) on clone3/io_uring_* parity
+        self.assertTrue((PKG_ROOT / "GOVERNANCE_AND_IP.md").is_file())
+        self.assertTrue((PKG_ROOT / ".dockerignore").is_file())
+        budgets = json.loads((PKG_ROOT / "benchmarks" / "perf_budgets.json").read_text(encoding="utf-8"))
+        self.assertEqual(budgets["cycles"], 50)
+        self.assertGreater(budgets["budgets_ms"]["three_plane_uds_p99_ms"], 0)
+        seccomp = json.loads((PKG_ROOT / "deploy" / "seccomp" / "executor-seccomp.json").read_text(encoding="utf-8"))
+        enosys_rules = [r for r in seccomp["syscalls"] if r.get("errnoRet") == 38]
+        self.assertEqual(len(enosys_rules), 1)
+        self.assertIn("clone3", enosys_rules[0]["names"])
+        self.assertIn("io_uring_setup", enosys_rules[0]["names"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "description": "CI P99 latency regression budgets for 50-cycle compaction auditing and 3-plane Unix-socket (policy.sock -> DispatchLease -> control.sock) round-trips.",
+  "cycles": 50,
+  "budgets_ms": {
+    "compaction_audit_p99_ms": 5.0,
+    "three_plane_uds_p99_ms": 25.0
+  },
+  "reference_baseline_ms": {
+    "compaction_audit_p50_ms": 0.05,
+    "compaction_audit_p99_ms": 0.07,
+    "three_plane_uds_p50_ms": 0.86,
+    "three_plane_uds_p99_ms": 1.35
+  }
+}

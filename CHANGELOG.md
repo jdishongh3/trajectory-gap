@@ -81,7 +81,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ### Added
 - **Live JSON-RPC 2.0 Stdio MCP Introspector & Inline Security Proxy (`mcp_proxy.py`).**
 - **Hash-Chained Memory Plane Rollback Vault (`memory_vault.py`):** Transitive taint BFS, atomic rollback, and HMAC-signed 72-hour IR bundles.
-- **Interactive 10-Slide Seed & Strategic Acquirer Pitch Deck (`docs/deck.html`).**
+- **Interactive 10-Slide Technical Architecture & Verification Dossier (`docs/deck.html`).**
 
 ---
 
