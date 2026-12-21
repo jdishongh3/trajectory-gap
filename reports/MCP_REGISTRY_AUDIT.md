@@ -3,7 +3,7 @@
 - **Source Catalog:** `https://registry.modelcontextprotocol.io/v0.1/servers (deduplicated latest unique servers)`
 - **Servers Audited (`N`):** `100`
 - **Generated (UTC):** `2026-12-19T17:34:09Z`
-- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.6.0`).
+- **Methodology:** Deterministic static metadata inspection + 95% Wilson score confidence intervals (`trajectory-gap v0.7.0`).
 
 ## Summary Findings
 

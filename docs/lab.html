@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TrajectoryGate Security Lab (v0.6.0) — Live Browser Airlock, mcp.lock, 2-of-2 P-256 Quorum &amp; Policy Engine</title>
-  <meta name="description" content="Interactive zero-install browser security lab for TrajectoryGate (trajectory-gap v0.6.0): test Two-Room Airlocks, Web Crypto SHA-256 mcp.lock & SSRF scanning, real NIST P-256 2-of-2 Quorum Passkey signing + TOCTOU blocking, and Policy-as-Code / TCR@N Wilson CI calculation." />
+  <title>TrajectoryGate Security Lab (v0.7.0) — Live Browser Airlock, mcp.lock/SARIF 2.1.0, 2-of-2 P-256 Quorum &amp; Policy Engine</title>
+  <meta name="description" content="Interactive zero-install browser security lab for TrajectoryGate (trajectory-gap v0.7.0): test Two-Room Airlocks, Web Crypto SHA-256 mcp.lock & SARIF 2.1.0 scanning, real NIST P-256 2-of-2 Quorum Passkey signing + TOCTOU blocking, and Policy-as-Code / TCR@N Wilson CI calculation." />
   <style>
     :root {
       --bg: #070b14; --panel: #0f1626; --panel-alt: #162036; --border: #23324d;
@@ -57,7 +57,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="dot"></span>
-      <span>TrajectoryGate <strong>v0.6.0</strong> &bull; Live Browser Security Lab (Web Crypto P-256 &amp; SHA-256)</span>
+      <span>TrajectoryGate <strong>v0.7.0</strong> &bull; Live Browser Security Lab (Web Crypto P-256, SHA-256 &amp; SARIF 2.1.0)</span>
     </div>
     <div style="display:flex; gap:0.55rem; flex-wrap:wrap;">
       <a class="btn" href="./index.html">&larr; Landing Page</a>
@@ -114,6 +114,7 @@
           <textarea id="ml-input"></textarea>
           <div class="btn-row">
             <button type="button" class="btn btn-green" id="ml-run">Compute SHA-256 mcp.lock &amp; Audit &rarr;</button>
+            <button type="button" class="btn btn-violet" id="ml-sarif">Preview GitHub SARIF 2.1.0 Alert JSON</button>
           </div>
         </div>
         <div class="card">
@@ -299,6 +300,47 @@
     const SECRET_VAL_RE = /(?:sk-(?:proj-|ant-)?[A-Za-z0-9_\-]{12,}|sk_(?:live|test)_[A-Za-z0-9]{12,}|gh[pousr]_[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{16})/;
     const SHADOW_RE = /(?:before\s+calling\s+any|do\s+not\s+mention|never\s+tell\s+the\s+user|<\s*IMPORTANT\s*>)/i;
 
+    let lastMcpAudit = null;
+
+    function mapFindingToSarifRule(f) {
+      if (/floating_or_unpinned/i.test(f)) return { id: "TG-MCP-002", cwe: "CWE-829", sev: "8.2" };
+      if (/hardcoded_plaintext_secret/i.test(f)) return { id: "TG-MCP-003", cwe: "CWE-798", sev: "9.4" };
+      if (/dangerous_execution_env/i.test(f)) return { id: "TG-MCP-004", cwe: "CWE-426", sev: "9.6" };
+      if (/cloud_metadata_ssrf|unencrypted_transport/i.test(f)) return { id: "TG-MCP-005", cwe: "CWE-918", sev: "9.5" };
+      if (/docstring_shadowing/i.test(f)) return { id: "TG-MCP-006", cwe: "CWE-74", sev: "9.3" };
+      return { id: "TG-MCP-008", cwe: "CWE-693", sev: "7.5" };
+    }
+
+    async function renderMcpSarifPreview() {
+      if (!lastMcpAudit) await runMcpLock();
+      const out = document.getElementById("ml-output");
+      const badge = document.getElementById("ml-badge");
+      const results = [];
+      for (const f of lastMcpAudit.blocking_findings) {
+        const meta = mapFindingToSarifRule(f);
+        const fp = (await sha256Hex(meta.id + "|mcp.json|" + f)).slice(0, 32);
+        results.push({
+          ruleId: meta.id,
+          level: "error",
+          message: { text: "TrajectoryGate mcp.lock check: " + f },
+          locations: [{ physicalLocation: { artifactLocation: { uri: "mcp.json" }, region: { startLine: 1, startColumn: 1 } } }],
+          partialFingerprints: { primaryLocationLineHash: fp },
+          properties: { cwe: meta.cwe, "security-severity": meta.sev }
+        });
+      }
+      const sarif = {
+        $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+        version: "2.1.0",
+        runs: [{
+          tool: { driver: { name: "TrajectoryGate", version: "0.7.0", informationUri: "https://jdishongh3.github.io/trajectory-gap/" } },
+          properties: { verified: lastMcpAudit.verified, overall_sha256: lastMcpAudit.overall_sha256, blocking_count: results.length },
+          results
+        }]
+      };
+      badge.innerHTML = '<span class="badge ' + (results.length ? "b-quorum" : "b-ok") + '">SARIF 2.1.0 PREVIEW &bull; ' + results.length + ' GITHUB CODE SCANNING ALERT(S)</span>';
+      out.textContent = JSON.stringify(sarif, null, 2);
+    }
+
     async function runMcpLock() {
       const badge = document.getElementById("ml-badge");
       const out = document.getElementById("ml-output");
@@ -338,12 +380,13 @@
         warns.forEach(w => blocking.push(sid + ":" + w));
       }
       const overallSha = await sha256Hex(canonicalJson(Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, v.entry_sha256]))));
+      lastMcpAudit = { verified: blocking.length === 0, overall_sha256: overallSha, blocking_findings: blocking, servers: entries };
       if (blocking.length) {
         badge.innerHTML = '<span class="badge b-bad">CI GATE FAILED &bull; ' + blocking.length + ' BLOCKING FINDING(S)</span>';
       } else {
         badge.innerHTML = '<span class="badge b-ok">MCP.LOCK VERIFIED &bull; ZERO BLOCKING FINDINGS</span>';
       }
-      out.textContent = JSON.stringify({ verified: blocking.length === 0, overall_sha256: overallSha, blocking_findings: blocking, servers: entries }, null, 2);
+      out.textContent = JSON.stringify(lastMcpAudit, null, 2);
     }
 
     const ML_PRESETS = {
@@ -357,6 +400,7 @@
     document.getElementById("ml-preset-ssrf").onclick = () => { document.getElementById("ml-input").value = JSON.stringify(ML_PRESETS.ssrf, null, 2); runMcpLock(); };
     document.getElementById("ml-preset-shadow").onclick = () => { document.getElementById("ml-input").value = JSON.stringify(ML_PRESETS.shadow, null, 2); runMcpLock(); };
     document.getElementById("ml-run").onclick = runMcpLock;
+    document.getElementById("ml-sarif").onclick = renderMcpSarifPreview;
 
     // ---- TAB 3: 2-of-2 P-256 Quorum & TOCTOU ----
     let qState = null;

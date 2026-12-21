@@ -1,4 +1,4 @@
-# `trajectory-gap` (v0.6.0) — `mcp.lock`, Edge MCP Proxies, Policy-as-Code, `k-of-n` Quorum FIDO2 Passkeys, WAL Ledger & Live Lab
+# `trajectory-gap` (v0.7.0) — Drop-In Agent SDK, SARIF 2.1.0 `mcp.lock` Gate, Edge Proxies, Policy-as-Code, `k-of-n` Passkey Quorum & Signed Webhooks
 
 [![CI](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml/badge.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
 [![Security Lab](https://img.shields.io/badge/Interactive-Security_Lab-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/lab.html)
@@ -11,16 +11,16 @@
 
 ---
 
-## What's New in `v0.6.0` (Policy-as-Code, `k-of-n` Quorum FIDO2 SoD & Live Browser Security Lab)
+## What's New in `v0.7.0` (Drop-In Agent SDK, Signed Webhooks & SARIF 2.1.0 Code Scanning)
 
-1. **Declarative Policy-as-Code & Multi-Approver `k-of-n` Quorum / Segregation of Duties (`policy_engine.py`, `commit_relay.py`, `trajectory-gap policy-eval`)**:
-   Version-control deterministic rules in Git ([`examples/enterprise_policy.json`](examples/enterprise_policy.json), pinned by `policy_sha256`): auto-deny destructive `DROP`/`TRUNCATE` SQL, require `2-of-N` Passkey Quorum with distinct `finance-controller` + `security-ciso` roles on payouts `>= $25,000`, block duplicate-operator SoD violations, and let any single veto kill a pending quorum.
-2. **Zero-Install Live Browser Security Lab (`docs/lab.html` — [Launch Live Lab →](https://jdishongh3.github.io/trajectory-gap/lab.html))**:
-   Run Two-Room Airlock Unicode smuggling checks, Web Crypto `SHA-256` `mcp.lock`/SSRF verification, real **2-of-2 NIST P-256 (`ES256`) Quorum & TOCTOU swap** simulations, and Policy-as-Code / `TCR@N` Wilson 95% CI calculations directly in your browser.
-3. **Crash-Safe SQLite WAL Hash-Chained Ledger, FIDO2 CBOR Attestation & SIEM/OTLP Exporters (`audit_ledger.py`, `passkey_auth.py`, `siem_exporter.py`)**:
-   Persists proposals, single-use token digests, Passkey `signCount`s, and tamper-evident SHA-256/HMAC event chains across restarts (`trajectory-gap relay --db --policy` / `audit-verify` / `audit-export` → Splunk CEF, MITRE ATLAS JSONL, OpenTelemetry `OTLP/HTTP`).
-4. **Stdio & Streamable-HTTP/SSE Edge MCP Proxies + Memory Plane Rollback Vault (`mcp_proxy.py`, `http_mcp_proxy.py`, `memory_vault.py`)**:
-   Blocks live local and remote MCP rug pulls (`-32001`), trips instant kill-switches (`POST /admin/kill-switch`), gates `TIER_3` calls (`-32003`), traces transitive memory taint across namespaces, rolls back atomically, and signs 72-hour IR bundles — backed by our live `N = 100` deduplicated Official MCP Registry audit ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md): **100.0%** missing digest pins, **11.0%** ambient secrets/auth headers, **2.0%** high-privilege surfaces).
+1. **5-Line Drop-In Agent SDK & OpenAI / Anthropic Interceptors (`adapters.py`, `examples/live_sdk_adapter_demo.py`)**:
+   Wrap any Python tool with `@guard.protect_tool(...)` or intercept raw OpenAI `tool_call` and Anthropic `tool_use` blocks with zero third-party SDK dependencies — combining Two-Room Pydantic Airlocks, Policy-as-Code (`ALLOW`/`DENY`/`REQUIRE_APPROVAL`), `k-of-n` Passkey Quorum staging, TOCTOU swap blocking, and replay protection in one call.
+2. **SSRF-Hardened Outbound Slack/PagerDuty/SOAR Webhooks & Signed Callbacks (`webhook_dispatcher.py`, `POST /api/v1/webhooks/decision`)**:
+   Dispatches HMAC-SHA256-signed (`X-TrajectoryGate-Signature-256: t=<unix>,v1=<hex>`) Slack Block Kit, PagerDuty Events v2, and generic JSON alerts on every staged/denied action, verifies inbound callbacks with a 300s anti-replay window, and guarantees webhooks can never downgrade Passkey-mandatory `TIER_3` approvals.
+3. **OASIS SARIF 2.1.0 GitHub Code Scanning Alerts (`sarif_exporter.py`, `trajectory-gap verify --sarif-out`, `action.yml`)**:
+   Maps every `mcp.lock` drift, `@latest`, secret, `NODE_OPTIONS`, SSRF, and docstring-shadowing violation to `TG-MCP-001`..`TG-MCP-008` with CWE + MITRE ATLAS tags, CVSS `security-severity`, exact `mcp.json` line numbers, and deterministic `partialFingerprints` for `github/codeql-action/upload-sarif@v3`.
+4. **Policy-as-Code, `k-of-n` Quorum FIDO2 SoD, SQLite WAL Ledger, Edge Proxies & Live Browser Lab ([Launch Live Lab →](https://jdishongh3.github.io/trajectory-gap/lab.html))**:
+   Full Git-pinned policies ([`examples/enterprise_policy.json`](examples/enterprise_policy.json)), `2-of-N` Controller + CISO WebAuthn P-256 Quorum, stdio & Streamable-HTTP/SSE MCP rug-pull proxies, hash-chained Memory Plane Rollback Vault, SIEM CEF/JSONL/OTLP exports, and our live `N = 100` Official MCP Registry audit ([`reports/MCP_REGISTRY_AUDIT.md`](reports/MCP_REGISTRY_AUDIT.md): **100.0%** missing digest pins, **11.0%** ambient secrets/auth headers, **2.0%** high-privilege surfaces).
 
 ---
 
@@ -39,21 +39,28 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 ./.venv/bin/trajectory-gap inspect --server-id finance-mcp -- ./.venv/bin/python examples/mock_mcp_server.py
 ./.venv/bin/trajectory-gap vault-demo
 
-# 3. Run the automated Rogue $48,500 Wire + TOCTOU Swap + Replay interception simulation
-./.venv/bin/python examples/live_rogue_wire_demo.py --auto-demo
+# 3. Run the automated Drop-In SDK + 2-of-2 Passkey Quorum + OpenAI/Anthropic simulation
+./.venv/bin/python examples/live_sdk_adapter_demo.py
 
-# 4. Launch the interactive dark-mode Operator Approval Console for live demos
-./.venv/bin/python examples/live_rogue_wire_demo.py --interactive
+# 4. Run the automated Rogue $48,500 Wire + TOCTOU Swap + Replay simulation (or --interactive)
+./.venv/bin/python examples/live_rogue_wire_demo.py --auto-demo
 ```
 
-### Add `mcp.lock` Enforcement to Any GitHub Repository
+### Add `mcp.lock` + SARIF 2.1.0 Code Scanning to Any GitHub Repository
 
 ```yaml
-- name: Verify MCP Supply-Chain Lockfile
-  uses: jdishongh3/trajectory-gap@v0.6.0
+- name: Verify MCP Supply-Chain Lockfile & Emit SARIF 2.1.0
+  uses: jdishongh3/trajectory-gap@v0.7.0
   with:
     config-path: "mcp.json"
     lockfile-path: "mcp.lock"
+    sarif-output: "trajectorygate.sarif"
+
+- name: Upload SARIF to GitHub Code Scanning
+  if: always()
+  uses: github/codeql-action/upload-sarif@v3
+  with:
+    sarif_file: "trajectorygate.sarif"
 ```
 
 ---
@@ -62,6 +69,9 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 | Module / Path | Role |
 | :--- | :--- |
+| `src/trajectory_gap/adapters.py` | **Drop-In Agent SDK & Adapters**: `@guard.protect_tool`, OpenAI `tool_call` & Anthropic `tool_use` zero-dep interceptors enforcing Airlock + Policy + Quorum + TOCTOU. |
+| `src/trajectory_gap/webhook_dispatcher.py` | **Signed Webhook Dispatcher**: SSRF-hardened Slack Block Kit, PagerDuty Events v2 & SOAR notifications + `X-TrajectoryGate-Signature-256` callback verifier. |
+| `src/trajectory_gap/sarif_exporter.py` | **SARIF 2.1.0 Exporter**: OASIS SARIF 2.1.0 generator (`TG-MCP-001`..`TG-MCP-008`, CWE/ATLAS tags, exact `mcp.json` line numbers) for GitHub Code Scanning. |
 | `src/trajectory_gap/policy_engine.py` | **Policy-as-Code Rule Engine**: SHA-256-pinned declarative rules governing commit tiers, `DENY` blocks, `k-of-n` Quorums, and SoD roles. |
 | `src/trajectory_gap/audit_ledger.py` | **SQLite WAL Persistent Audit Ledger**: Crash-safe proposals, Passkeys, consumed tokens & tamper-evident SHA-256/HMAC event chain. |
 | `src/trajectory_gap/siem_exporter.py` | **SIEM & OpenTelemetry Exporter**: Zero-dep Splunk/Sentinel CEF, MITRE ATLAS JSONL, and OTLP/HTTP `resourceSpans` exporter. |

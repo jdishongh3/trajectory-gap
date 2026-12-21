@@ -1,15 +1,15 @@
 """
-TrajectoryGate (`trajectory-gap` v0.6.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.7.0) Developer CLI.
 
 Commands:
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
   trajectory-gap lock           — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
-  trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (exits 1 on drift or security findings)
+  trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (`--sarif-out` for GitHub Code Scanning)
   trajectory-gap inspect        — Run a live JSON-RPC 2.0 `tools/list` handshake & audit a stdio MCP server
   trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
   trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
   trajectory-gap http-proxy     — Run the inline Streamable-HTTP/SSE MCP edge gateway proxy (`/mcp`, `/metrics`, `/traces`)
-  trajectory-gap relay          — Start the Out-of-Band Tier-3, Passkey & k-of-n Quorum Console (`--db`, `--policy`)
+  trajectory-gap relay          — Start the Out-of-Band Tier-3, Passkey, Webhook & k-of-n Quorum Console (`--db`, `--policy`, `--webhook-url`)
   trajectory-gap policy-eval    — Evaluate a declarative Policy-as-Code bundle against a proposed tool call
   trajectory-gap audit-verify   — Verify cryptographic SHA-256 hash-chain integrity of a SQLite WAL audit ledger
   trajectory-gap audit-export   — Export SQLite WAL audit ledger to SIEM CEF, MITRE ATLAS JSONL, or OTLP/HTTP JSON
@@ -45,12 +45,14 @@ from trajectory_gap.mcp_pinning import ManifestRegistry, MCPToolDescriptor
 from trajectory_gap.mcp_proxy import MCPStdioSecurityProxy, introspect_stdio_mcp_server
 from trajectory_gap.memory_vault import MemoryRollbackVault, MemoryWriteBlockedError
 from trajectory_gap.policy_engine import PolicyEngine
+from trajectory_gap.sarif_exporter import write_mcp_lock_sarif
 from trajectory_gap.siem_exporter import (
     build_otlp_trace_payload,
     export_events_cef,
     export_events_jsonl,
 )
 from trajectory_gap.tcr_harness import TrajectoryStep, TrajectoryTrial, evaluate_tcr_at_n
+from trajectory_gap.webhook_dispatcher import OutOfBandWebhookDispatcher
 
 
 def run_demo() -> dict[str, object]:
@@ -158,7 +160,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.6.0",
+        "version": "0.7.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -277,8 +279,13 @@ def main() -> None:
         action="store_true",
         help="Treat floating package versions as warnings rather than CI failures",
     )
+    p_ver.add_argument(
+        "--sarif-out",
+        default=None,
+        help="Optional output path to write OASIS SARIF 2.1.0 report for GitHub Code Scanning",
+    )
 
-    p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3 & Passkey Commit Authority Console.")
+    p_rel = sub.add_parser("relay", help="Start Out-of-Band Tier-3, Passkey, Webhook & Quorum Console.")
     p_rel.add_argument("--host", default="127.0.0.1")
     p_rel.add_argument("--port", type=int, default=8787)
     p_rel.add_argument(
@@ -295,6 +302,22 @@ def main() -> None:
         "--require-passkey",
         action="store_true",
         help="Require asymmetric WebAuthn P-256 Passkey assertion for all TIER_3 approvals",
+    )
+    p_rel.add_argument(
+        "--webhook-url",
+        default=None,
+        help="Optional HTTPS Slack/PagerDuty/SOAR webhook URL for real-time approval notifications",
+    )
+    p_rel.add_argument(
+        "--webhook-format",
+        choices=("slack", "pagerduty", "generic"),
+        default="generic",
+        help="Payload format for --webhook-url (slack, pagerduty, or generic)",
+    )
+    p_rel.add_argument(
+        "--console-url",
+        default=None,
+        help="Public console base URL included in outbound webhook deep-links",
     )
 
     p_peval = sub.add_parser(
@@ -405,11 +428,20 @@ def main() -> None:
         return
 
     if args.command == "verify":
-        raw_cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        raw_text = Path(args.config).read_text(encoding="utf-8")
+        raw_cfg = json.loads(raw_text)
         lock_doc = MCPLockDocument.model_validate_json(
             Path(args.lockfile).read_text(encoding="utf-8")
         )
         report = verify_mcp_lock(raw_cfg, lock_doc, allow_floating=args.allow_floating)
+        if args.sarif_out:
+            write_mcp_lock_sarif(
+                report,
+                args.sarif_out,
+                config_path=args.config,
+                lockfile_path=args.lockfile,
+                config_text=raw_text,
+            )
         print(json.dumps(report.model_dump(), indent=2))
         if not report.verified:
             sys.exit(1)
@@ -426,10 +458,23 @@ def main() -> None:
                 file=sys.stderr,
             )
         slack_url = os.environ.get("SLACK_WEBHOOK_URL")
+        webhook_secret_env = os.environ.get("TRAJECTORYGATE_WEBHOOK_SECRET")
+        webhook_secret = webhook_secret_env.encode("utf-8") if webhook_secret_env else None
+        dispatcher = None
+        if args.webhook_url:
+            dispatcher = OutOfBandWebhookDispatcher(
+                url=args.webhook_url,
+                fmt=args.webhook_format,
+                signing_secret=webhook_secret,
+                routing_key=os.environ.get("PAGERDUTY_ROUTING_KEY"),
+                console_url=args.console_url or f"http://{args.host}:{args.port}",
+            )
         pol_engine = PolicyEngine.from_json_file(args.policy) if args.policy else None
         store = CommitRelayStore(
             signing_key=secret,
             slack_webhook_url=slack_url,
+            webhook_dispatcher=dispatcher,
+            webhook_callback_secret=webhook_secret,
             passkey_rp_id=args.host,
             require_passkey_for_approve=args.require_passkey,
             policy_engine=pol_engine,

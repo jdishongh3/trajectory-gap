@@ -47,6 +47,10 @@ from trajectory_gap.siem_exporter import (
     export_events_cef,
     export_events_jsonl,
 )
+from trajectory_gap.webhook_dispatcher import (
+    OutOfBandWebhookDispatcher,
+    verify_webhook_signature,
+)
 
 _ACTION_ID_RE = re.compile(r"^[A-Za-z0-9._-]{4,64}$")
 _TOOL_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
@@ -142,6 +146,8 @@ class CommitRelayStore:
         *,
         signing_key: bytes,
         slack_webhook_url: str | None = None,
+        webhook_dispatcher: OutOfBandWebhookDispatcher | None = None,
+        webhook_callback_secret: bytes | None = None,
         passkey_registry: PasskeyRegistry | None = None,
         passkey_rp_id: str = "127.0.0.1",
         require_passkey_for_approve: bool = False,
@@ -159,6 +165,8 @@ class CommitRelayStore:
         )
         self._require_passkey_for_approve = require_passkey_for_approve
         self._policy_engine = policy_engine
+        self._webhook_dispatcher = webhook_dispatcher
+        self._webhook_callback_secret = webhook_callback_secret
         if slack_webhook_url:
             ssrf_issues = audit_endpoint_ssrf(slack_webhook_url)
             parsed = urlparse(slack_webhook_url)
@@ -186,6 +194,10 @@ class CommitRelayStore:
     @property
     def require_passkey_for_approve(self) -> bool:
         return self._require_passkey_for_approve
+
+    @property
+    def webhook_callback_secret(self) -> bytes | None:
+        return self._webhook_callback_secret
 
     def close(self) -> None:
         self._ledger.close()
@@ -294,6 +306,11 @@ class CommitRelayStore:
                 },
             )
 
+        if self._webhook_dispatcher is not None:
+            self._webhook_dispatcher.dispatch(
+                rec.model_dump(mode="json"),
+                event_type="POLICY_DENIED" if auto_denied_reason else "PROPOSAL_STAGED",
+            )
         if self._slack_webhook_url:
             self._notify_slack(rec)
         return copy.deepcopy(rec)
@@ -908,7 +925,7 @@ def create_relay_http_server(
                     return False
             return True
 
-        def _read_json_object(self) -> dict[str, Any] | None:
+        def _read_json_bytes_and_object(self) -> tuple[bytes, dict[str, Any]] | None:
             ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
             if ctype != "application/json":
                 self._send_json(
@@ -927,8 +944,8 @@ def create_relay_http_server(
                 return None
 
             try:
-                raw = self.rfile.read(length).decode("utf-8") if length else "{}"
-                parsed = json.loads(raw)
+                raw_bytes = self.rfile.read(length) if length else b"{}"
+                parsed = json.loads(raw_bytes.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
                 return None
@@ -936,7 +953,7 @@ def create_relay_http_server(
             if not isinstance(parsed, dict):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "json_body_must_be_object"})
                 return None
-            return parsed
+            return raw_bytes, parsed
 
         def _serialize_record(self, rec: PendingCommitRecord) -> dict[str, Any]:
             data = rec.model_dump()
@@ -970,50 +987,6 @@ def create_relay_http_server(
                 self.send_header("Content-Length", str(len(page)))
                 self.end_headers()
                 self.wfile.write(page)
-                return
-
-            if parsed.path == "/api/v1/passkeys/register":
-                if not self._has_valid_operator_token():
-                    self._send_json(
-                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
-                    )
-                    return
-                op_name = body.get("operator_name")
-                att_b64 = body.get("attestation_object_b64url")
-                cred_id = body.get("credential_id")
-                pub_b64 = body.get("public_key_sec1_b64url")
-                try:
-                    if isinstance(att_b64, str) and att_b64 and isinstance(op_name, str) and op_name:
-                        cred = store.passkey_registry.register_attestation(
-                            operator_name=op_name,
-                            attestation_object_b64url=att_b64,
-                        )
-                    elif all(isinstance(v, str) and v for v in (cred_id, op_name, pub_b64)):
-                        cred = store.passkey_registry.register_credential(
-                            credential_id=str(cred_id),
-                            operator_name=str(op_name),
-                            public_key_sec1_b64url=str(pub_b64),
-                        )
-                    else:
-                        self._send_json(
-                            HTTPStatus.BAD_REQUEST,
-                            {"error": "provide_attestation_object_or_credential_id_and_public_key"},
-                        )
-                        return
-                except FileExistsError as exc:
-                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
-                    return
-                except ValueError as exc:
-                    self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-                    return
-                store.ledger.append_event(
-                    event_type="PASSKEY_REGISTERED",
-                    severity="INFO",
-                    actor=cred.operator_name,
-                    detail=f"Registered NIST P-256 Passkey ({cred.credential_id})",
-                    metadata={"credential_id": cred.credential_id},
-                )
-                self._send_json(HTTPStatus.CREATED, cred.model_dump())
                 return
 
             if parsed.path == "/api/v1/audit/export":
@@ -1071,9 +1044,10 @@ def create_relay_http_server(
                 return
 
             parsed = urlparse(self.path)
-            body = self._read_json_object()
-            if body is None:
+            loaded = self._read_json_bytes_and_object()
+            if loaded is None:
                 return
+            raw_body_bytes, body = loaded
 
             if parsed.path == "/api/v1/passkeys/register":
                 if not self._has_valid_operator_token():
@@ -1119,35 +1093,57 @@ def create_relay_http_server(
                 self._send_json(HTTPStatus.CREATED, cred.model_dump())
                 return
 
-            if parsed.path == "/api/v1/audit/export":
-                if not self._has_valid_operator_token():
+            if parsed.path == "/api/v1/webhooks/decision":
+                cb_secret = store.webhook_callback_secret
+                if not cb_secret:
                     self._send_json(
-                        HTTPStatus.FORBIDDEN, {"error": "missing_or_invalid_operator_csrf_token"}
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"error": "webhook_callback_not_configured"},
                     )
                     return
-                qs = parse_qs(parsed.query)
-                fmt = (qs.get("format", ["jsonl"])[0] or "jsonl").strip().lower()
-                events = store.ledger.list_events()
-                if fmt == "otlp":
-                    self._send_json(HTTPStatus.OK, build_otlp_trace_payload(events))
+                sig_hdr = self.headers.get("X-TrajectoryGate-Signature-256") or ""
+                ok, sig_reason = verify_webhook_signature(raw_body_bytes, sig_hdr, cb_secret)
+                if not ok:
+                    store.ledger.append_event(
+                        event_type="WEBHOOK_SIGNATURE_FAILED",
+                        severity="HIGH",
+                        actor="webhook-callback",
+                        detail=f"Rejected signed webhook callback: {sig_reason}",
+                    )
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": sig_reason})
                     return
-                if fmt == "cef":
-                    raw = export_events_cef(events).encode("utf-8")
-                    ctype = "text/plain; charset=utf-8"
-                elif fmt == "jsonl":
-                    raw = export_events_jsonl(events).encode("utf-8")
-                    ctype = "application/x-ndjson; charset=utf-8"
-                else:
+
+                cb_action_id = body.get("action_id")
+                cb_approve = body.get("approve")
+                if not isinstance(cb_action_id, str) or not isinstance(cb_approve, bool):
                     self._send_json(
-                        HTTPStatus.BAD_REQUEST, {"error": "format_must_be_jsonl_cef_or_otlp"}
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "action_id_string_and_approve_boolean_required"},
                     )
                     return
-                self.send_response(HTTPStatus.OK)
-                self._write_common_headers()
-                self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
+                cb_expected_digest = body.get("expected_parameter_digest")
+                if cb_expected_digest is not None and not isinstance(cb_expected_digest, str):
+                    self._send_json(
+                        HTTPStatus.BAD_REQUEST,
+                        {"error": "expected_parameter_digest_must_be_string"},
+                    )
+                    return
+                try:
+                    updated = store.decide(
+                        cb_action_id,
+                        approve=cb_approve,
+                        reviewer=str(body.get("reviewer", "webhook-operator")),
+                        role=str(body["role"]) if body.get("role") else None,
+                        note=str(body.get("note", "Decided via signed webhook callback")),
+                        expected_parameter_digest=cb_expected_digest,
+                    )
+                    self._send_json(HTTPStatus.OK, self._serialize_record(updated))
+                except KeyError:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
+                except PermissionError as exc:
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": str(exc)})
+                except ValueError as exc:
+                    self._send_json(HTTPStatus.CONFLICT, {"error": str(exc)})
                 return
 
             if parsed.path == "/api/v1/proposals":

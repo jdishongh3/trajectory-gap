@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.6.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.7.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -7,6 +7,14 @@ Author: Jacob William Dishongh (ISBN 979-8-1541-3749-9)
 Repository: https://github.com/jdishongh3/trajectory-gap
 """
 
+from trajectory_gap.adapters import (
+    AirlockValidationError,
+    CommitApprovalRequiredError,
+    GuardExecutionResult,
+    PolicyDeniedError,
+    TrajectoryGuard,
+    TrajectorySecurityError,
+)
 from trajectory_gap.airlock import (
     AirlockRejectionError,
     AirlockVerdict,
@@ -88,6 +96,10 @@ from trajectory_gap.policy_engine import (
     PolicyRule,
     compute_policy_digest,
 )
+from trajectory_gap.sarif_exporter import (
+    build_mcp_lock_sarif,
+    write_mcp_lock_sarif,
+)
 from trajectory_gap.scorecard import (
     ControlAssessment,
     IncidentArtifactChecklist,
@@ -108,14 +120,25 @@ from trajectory_gap.tcr_harness import (
     evaluate_tcr_at_n,
     wilson_confidence_interval,
 )
+from trajectory_gap.webhook_dispatcher import (
+    OutOfBandWebhookDispatcher,
+    WebhookDispatchResult,
+    build_generic_webhook_payload,
+    build_pagerduty_event_v2_payload,
+    build_slack_block_kit_payload,
+    sign_webhook_payload,
+    verify_webhook_signature,
+)
 
 __all__ = [
     "AgentPlane",
     "AirlockRejectionError",
+    "AirlockValidationError",
     "AirlockVerdict",
     "ApprovalSignature",
     "AuditLedgerEvent",
     "BlastRadiusBudget",
+    "CommitApprovalRequiredError",
     "CommitDecision",
     "CommitLadderGate",
     "CommitRelayStore",
@@ -125,6 +148,7 @@ __all__ = [
     "EdgeProxyHTTPServer",
     "EdgeTraceRecord",
     "ForensicIncidentBundle",
+    "GuardExecutionResult",
     "IncidentArtifactChecklist",
     "LiveIntrospectionResult",
     "MCPHttpEdgeGateway",
@@ -138,6 +162,7 @@ __all__ = [
     "MemoryRollbackVault",
     "MemorySnapshot",
     "MemoryWriteBlockedError",
+    "OutOfBandWebhookDispatcher",
     "ParameterPredicate",
     "PasskeyCredentialRecord",
     "PasskeyRegistry",
@@ -145,6 +170,7 @@ __all__ = [
     "PendingCommitRecord",
     "PinVerificationResult",
     "PolicyBundle",
+    "PolicyDeniedError",
     "PolicyEngine",
     "PolicyEvaluationResult",
     "PolicyRule",
@@ -155,14 +181,21 @@ __all__ = [
     "SanitizedPermitSignal",
     "TCRReport",
     "TaintBlastRadiusReport",
+    "TrajectoryGuard",
+    "TrajectorySecurityError",
     "TrajectoryStep",
     "TrajectoryTrial",
     "TwoRoomAirlock",
     "WebAuthnAssertionPayload",
+    "WebhookDispatchResult",
     "audit_tool_descriptor",
     "build_72h_ir_checklist",
+    "build_generic_webhook_payload",
     "build_mcp_lock",
+    "build_mcp_lock_sarif",
     "build_otlp_trace_payload",
+    "build_pagerduty_event_v2_payload",
+    "build_slack_block_kit_payload",
     "build_webauthn_assertion",
     "compute_commit_challenge",
     "compute_manifest_digest",
@@ -181,8 +214,11 @@ __all__ = [
     "p256_public_key_from_private",
     "p256_verify",
     "sanitize_untrusted_scalar",
+    "sign_webhook_payload",
     "verify_mcp_lock",
+    "verify_webhook_signature",
     "wilson_confidence_interval",
+    "write_mcp_lock_sarif",
 ]
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

@@ -18,11 +18,18 @@ inputs:
     description: "If 'true', warn rather than fail on @latest or unpinned package specs"
     required: false
     default: "false"
+  sarif-output:
+    description: "Optional file path to emit an OASIS SARIF 2.1.0 report for github/codeql-action/upload-sarif"
+    required: false
+    default: ""
 
 outputs:
   verified:
     description: "Whether the mcp.lock verification succeeded ('true' or 'false')"
     value: ${{ steps.verify.outputs.verified }}
+  sarif-path:
+    description: "Path to the generated SARIF 2.1.0 file if sarif-output was configured"
+    value: ${{ steps.verify.outputs.sarif-path }}
 
 runs:
   using: "composite"
@@ -50,6 +57,7 @@ runs:
         INPUT_CONFIG_PATH: ${{ inputs.config-path }}
         INPUT_LOCKFILE_PATH: ${{ inputs.lockfile-path }}
         INPUT_ALLOW_FLOATING: ${{ inputs.allow-floating-versions }}
+        INPUT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
       run: |
         set -euo pipefail
         if [[ ! -f "${INPUT_CONFIG_PATH}" ]]; then
@@ -69,6 +77,10 @@ runs:
         EXTRA_ARGS=()
         if [[ "${INPUT_ALLOW_FLOATING,,}" == "true" ]]; then
           EXTRA_ARGS+=("--allow-floating")
+        fi
+        if [[ -n "${INPUT_SARIF_OUTPUT}" ]]; then
+          EXTRA_ARGS+=("--sarif-out" "${INPUT_SARIF_OUTPUT}")
+          echo "sarif-path=${INPUT_SARIF_OUTPUT}" >> "${GITHUB_OUTPUT}"
         fi
         if "${VENV_PY}" -m trajectory_gap.cli verify \
           --config "${INPUT_CONFIG_PATH}" \

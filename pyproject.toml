@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trajectory-gap"
-version = "0.6.0"
-description = "TrajectoryGate Open-Core Reference Engine: mcp.lock, Stdio/HTTP-SSE MCP Edge Proxies, Policy-as-Code, k-of-n Quorum FIDO2 Passkey Commit Authority, SQLite WAL Ledger, SIEM/OTLP & Memory Vault."
+version = "0.7.0"
+description = "TrajectoryGate Open-Core Reference Engine: Drop-In Agent SDK (OpenAI/Anthropic), SARIF 2.1.0 mcp.lock CI Gate, Stdio/HTTP-SSE Proxies, Policy-as-Code, k-of-n Passkey Quorum, Signed Webhooks & SQLite WAL Ledger."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

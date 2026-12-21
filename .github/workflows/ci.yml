@@ -33,14 +33,22 @@ jobs:
           python -m trajectory_gap.cli inspect --server-id finance-mcp -- python -B examples/mock_mcp_server.py
           python -m trajectory_gap.cli vault-demo
           python -m trajectory_gap.cli verify --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock
-      - name: Run Rogue Wire Commit Relay automated simulation
-        run: python examples/live_rogue_wire_demo.py --auto-demo
-      - name: Smoke-test composite GitHub Action (action.yml)
+      - name: Run Rogue Wire Commit Relay & Drop-In SDK Adapter simulations
+        run: |
+          python examples/live_rogue_wire_demo.py --auto-demo
+          python examples/live_sdk_adapter_demo.py
+      - name: Smoke-test composite GitHub Action (action.yml + SARIF 2.1.0 output)
         if: matrix.python-version == '3.12'
         uses: ./
         with:
           config-path: "examples/sample_mcp.json"
           lockfile-path: "examples/sample_mcp.lock"
+          sarif-output: "trajectorygate-ci.sarif"
+      - name: Verify generated SARIF 2.1.0 report structure
+        if: matrix.python-version == '3.12'
+        run: |
+          python -c "import json; d = json.load(open('trajectorygate-ci.sarif')); assert d['version'] == '2.1.0'; assert d['runs'][0]['tool']['driver']['name'] == 'TrajectoryGate'; print('SARIF 2.1.0 verified:', len(d['runs'][0]['results']), 'results')"
+          rm -f trajectorygate-ci.sarif
       - name: Smoke-test Official MCP Registry auditor (offline fixture)
         run: |
           python scripts/audit_mcp_registry.py --offline-fixture --limit 50 --out-dir "${RUNNER_TEMP}/audit-check"
@@ -50,7 +58,7 @@ jobs:
         run: |
           python -c "from trajectory_gap import CommitRelayStore; s = CommitRelayStore(signing_key=b'ci-smoke-signing-key-2026!', storage_path='${RUNNER_TEMP}/ci_audit.db'); s.submit_proposal(action_id='ci-wire-1', tool_name='execute_wire', parameters={'amount_usd': 100}); s.decide('ci-wire-1', approve=False, reviewer='ci'); s.close()"
           python -m trajectory_gap.cli audit-verify --db "${RUNNER_TEMP}/ci_audit.db"
-          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.5.0|"
+          python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format cef | grep -q "CEF:0|TrajectoryGate|trajectory-gap|0.7.0|"
           python -m trajectory_gap.cli audit-export --db "${RUNNER_TEMP}/ci_audit.db" --format otlp | grep -q "resourceSpans"
       - name: Smoke-test Policy-as-Code CLI evaluator (enterprise_policy.json)
         run: |
