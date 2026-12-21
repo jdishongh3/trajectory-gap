@@ -5,6 +5,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased] — TrajectoryGate Ecosystem Integration (`CompactionGuard v1.0.0` GA)
+
+### Added & Hardened
+- **CompactionGuard (`packages/compaction-guard/`, `v1.0.0` GA, Apache-2.0):** Integrated and hardened TrajectoryGate's companion three-plane cryptographic policy airlock (`policy.sock` / `control.sock`), post-compaction constraint pinning, policy-bound monotonic sub-agent `CapabilityBundle` attenuation, `k-of-n` SoD CISO Quorum console, and AWS S3 Object-Lock WORM notarization package to full Milestone `v1.0.0` GA parity (PEP 561 `py.typed`, PEP 639 metadata, `compaction-executor` daemon, `compaction-triage doctor`, 16-vector differential red-team matrix, 10-thread concurrency chaos tests, and Python 3.10–3.12 CI job in root `.github/workflows/ci.yml`).
+
+---
+
 ## [1.0.0] — 2026-12-21 (General Availability / Production Stable)
 
 ### Added

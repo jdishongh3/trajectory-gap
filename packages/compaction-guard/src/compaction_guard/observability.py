@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import json
+import os
+import re
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .policy_gate import canonical_json, sha256_hex
 
 GENESIS_HASH = "0" * 64
+_SAFE_CHECKPOINT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 @dataclass
@@ -21,12 +26,24 @@ class SpanRecord:
     attributes: Dict[str, Any]
     started_ns: int
     ended_ns: Optional[int] = None
+    _otel_span: Optional[Any] = field(default=None, repr=False, compare=False)
 
     def set_attribute(self, key: str, value: Any) -> None:
         self.attributes[key] = value
+        if self._otel_span is not None:
+            try:
+                self._otel_span.set_attribute(key, value)
+            except Exception:
+                pass
 
     def end(self) -> None:
         self.ended_ns = time.time_ns()
+        if self._otel_span is not None:
+            try:
+                self._otel_span.end()
+            except Exception:
+                pass
+            self._otel_span = None
 
 
 class TelemetryTracer:
@@ -35,6 +52,7 @@ class TelemetryTracer:
     def __init__(self, service_name: str = "trajectorygate.compaction_guard") -> None:
         self.service_name = service_name
         self.recorded_spans: List[SpanRecord] = []
+        self._lock = threading.Lock()
         self._otel_tracer = None
         try:
             from opentelemetry import trace  # type: ignore
@@ -45,13 +63,14 @@ class TelemetryTracer:
 
     def start_span(self, name: str, attributes: Optional[Dict[str, Any]] = None) -> SpanRecord:
         attrs = dict(attributes or {})
-        rec = SpanRecord(name=name, attributes=attrs, started_ns=time.time_ns())
-        self.recorded_spans.append(rec)
+        otel_span = None
         if self._otel_tracer is not None:
             otel_span = self._otel_tracer.start_span(name)
             for k, v in attrs.items():
                 otel_span.set_attribute(k, v)
-            otel_span.end()
+        rec = SpanRecord(name=name, attributes=attrs, started_ns=time.time_ns(), _otel_span=otel_span)
+        with self._lock:
+            self.recorded_spans.append(rec)
         return rec
 
 
@@ -90,11 +109,13 @@ class AuditEntry:
 
 
 class HashChainedAuditLog:
-    """Append-only SHA-256 hash-chained JSONL ledger."""
+    """Thread-safe, crash-durable append-only SHA-256 hash-chained JSONL ledger."""
 
-    def __init__(self, ledger_path: Path | str) -> None:
+    def __init__(self, ledger_path: Path | str, *, fsync: bool = True) -> None:
         self.ledger_path = Path(ledger_path)
         self.ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        self._fsync = fsync
+        self._lock = threading.Lock()
         self._seq = 0
         self._head_hash = GENESIS_HASH
         if self.ledger_path.exists() and self.ledger_path.stat().st_size > 0:
@@ -106,11 +127,13 @@ class HashChainedAuditLog:
 
     @property
     def head_hash(self) -> str:
-        return self._head_hash
+        with self._lock:
+            return self._head_hash
 
     @property
     def count(self) -> int:
-        return self._seq
+        with self._lock:
+            return self._seq
 
     def append(
         self,
@@ -122,28 +145,31 @@ class HashChainedAuditLog:
         reason: str,
         compaction_epoch: int = 0,
     ) -> AuditEntry:
-        next_seq = self._seq + 1
-        ts_ns = time.time_ns()
-        draft = {
-            "seq": next_seq,
-            "timestamp_ns": ts_ns,
-            "event_type": event_type,
-            "tool_name": tool_name,
-            "args_sha256": args_sha256,
-            "policy_hash": policy_hash,
-            "allowed": allowed,
-            "reason": reason,
-            "compaction_epoch": compaction_epoch,
-            "prev_hash": self._head_hash,
-        }
-        digest = sha256_hex(canonical_json(draft))
-        entry = AuditEntry(**draft, entry_hash=digest)
-        with self.ledger_path.open("a", encoding="utf-8") as fh:
-            fh.write(canonical_json(entry.to_dict()).decode("utf-8") + "\n")
-            fh.flush()
-        self._seq = next_seq
-        self._head_hash = digest
-        return entry
+        with self._lock:
+            next_seq = self._seq + 1
+            ts_ns = time.time_ns()
+            draft = {
+                "seq": next_seq,
+                "timestamp_ns": ts_ns,
+                "event_type": event_type,
+                "tool_name": tool_name,
+                "args_sha256": args_sha256,
+                "policy_hash": policy_hash,
+                "allowed": allowed,
+                "reason": reason,
+                "compaction_epoch": compaction_epoch,
+                "prev_hash": self._head_hash,
+            }
+            digest = sha256_hex(canonical_json(draft))
+            entry = AuditEntry(**draft, entry_hash=digest)
+            with self.ledger_path.open("a", encoding="utf-8") as fh:
+                fh.write(canonical_json(entry.to_dict()).decode("utf-8") + "\n")
+                fh.flush()
+                if self._fsync:
+                    os.fsync(fh.fileno())
+            self._seq = next_seq
+            self._head_hash = digest
+            return entry
 
     @staticmethod
     def verify_file(path: Path | str) -> Tuple[bool, int, str, Optional[str]]:
@@ -163,15 +189,26 @@ class HashChainedAuditLog:
                 except json.JSONDecodeError as exc:
                     return False, expected_seq - 1, prev, f"malformed_json_at_line_{line_no}:{exc}"
 
+                if not isinstance(row, dict):
+                    return False, expected_seq - 1, prev, f"non_object_row_at_line_{line_no}"
+
                 if row.get("seq") != expected_seq:
-                    return False, expected_seq - 1, prev, f"sequence_gap_at_line_{line_no}:expected_{expected_seq}_got_{row.get('seq')}"
-                if row.get("prev_hash") != prev:
+                    return (
+                        False,
+                        expected_seq - 1,
+                        prev,
+                        f"sequence_gap_at_line_{line_no}:expected_{expected_seq}_got_{row.get('seq')}",
+                    )
+                prev_val = row.get("prev_hash")
+                if not isinstance(prev_val, str) or not hmac.compare_digest(prev_val, prev):
                     return False, expected_seq - 1, prev, f"prev_hash_mismatch_at_seq_{expected_seq}"
 
-                claimed_hash = row.get("entry_hash", "")
+                claimed_hash = row.get("entry_hash")
+                if not isinstance(claimed_hash, str) or len(claimed_hash) != 64:
+                    return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
                 body = {k: v for k, v in row.items() if k != "entry_hash"}
                 recomputed = sha256_hex(canonical_json(body))
-                if recomputed != claimed_hash:
+                if not hmac.compare_digest(recomputed, claimed_hash):
                     return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
 
                 prev = claimed_hash
@@ -194,6 +231,8 @@ class S3WormNotarizer:
     ) -> None:
         if mode not in ("COMPLIANCE", "GOVERNANCE"):
             raise ValueError("Object Lock mode must be COMPLIANCE or GOVERNANCE")
+        if isinstance(retention_days, bool) or not isinstance(retention_days, int) or retention_days < 1:
+            raise ValueError("retention_days must be an integer >= 1")
         self.bucket_name = bucket_name
         self.kms_key_arn = kms_key_arn
         self.retention_days = retention_days
@@ -203,6 +242,11 @@ class S3WormNotarizer:
         self.spool_dir.mkdir(parents=True, exist_ok=True)
 
     def notarize_checkpoint(self, ledger_path: Path | str, checkpoint_id: str) -> Dict[str, Any]:
+        if not isinstance(checkpoint_id, str) or not _SAFE_CHECKPOINT_ID_RE.fullmatch(checkpoint_id):
+            raise ValueError("checkpoint_id must match ^[A-Za-z0-9._-]{1,128}$ (no path separators)")
+        if ".." in checkpoint_id:
+            raise ValueError("checkpoint_id must not contain '..'")
+
         valid, count, head_hash, err = HashChainedAuditLog.verify_file(ledger_path)
         if not valid:
             raise RuntimeError(f"Cannot notarize tampered ledger: {err}")

@@ -1,11 +1,16 @@
-# TrajectoryGate — CompactionGuard (`compaction-guard`)
+# TrajectoryGate — CompactionGuard (`compaction-guard` v1.0.0 GA)
 
-> **Three-Plane Cryptographic Policy Airlock, Post-Compaction Constraint Enforcement, Capability Attenuation, and WORM S3 Object-Lock Audit Notarization for Agentic AI.**
+[![Security CI](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml/badge.svg)](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 
-Built by **TrajectoryGate** (`@jdishongh3`), **CompactionGuard** hardens autonomous and long-running LLM harnesses against **compaction constraint amnesia**, **indirect prompt injection**, **sub-agent privilege escalation**, and **TOCTOU tool-argument tampering**.
+> **Three-Plane Cryptographic Policy Airlock, Post-Compaction Constraint Enforcement, `k-of-n` CISO Quorum, Capability Attenuation, and WORM S3 Object-Lock Audit Notarization for Agentic AI.**
 
-- **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 13-domain capabilities inventory and 12-vector red-team mitigation matrix.
+Built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)) to **Milestone `v1.0.0` GA (Production/Stable)** parity with [`trajectory-gap`](https://github.com/jdishongh3/trajectory-gap), **CompactionGuard** hardens autonomous and long-running LLM harnesses against **compaction constraint amnesia**, **indirect prompt injection**, **sub-agent privilege escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, and **TOCTOU tool-argument tampering**.
+
+- **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 13-domain capabilities inventory and **16-vector** red-team mitigation matrix.
 - **System Architecture:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the three-plane Unix-socket (`policy.sock` / `control.sock`) specification.
+- **Changelog:** See [`CHANGELOG.md`](CHANGELOG.md) for `v1.0.0` GA hardening and release history.
 
 ---
 
@@ -16,13 +21,16 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 1. Run the full security & fuzzing test suite
+# 1. Run the zero-side-effect cryptographic self-audit doctor (16/16 vectors)
+compaction-triage doctor --json
+
+# 2. Run the full security, concurrency chaos & Hypothesis fuzzing suite
 pytest -v
 
-# 2. Run the standalone three-plane streaming harness demo
+# 3. Run the standalone three-plane streaming harness demo
 python hardened_compaction_harness.py
 
-# 3. Run the 12-vector differential red-team CLI scorecard
+# 4. Run the 16-vector differential red-team CLI scorecard
 compaction-triage redteam
 ```
 
@@ -31,56 +39,66 @@ compaction-triage redteam
 ## Repository Layout
 
 ```text
-trajectorygate-compaction-guard/
-├── pyproject.toml                       # PEP 621 package config & CLI entrypoints
+compaction-guard/
+├── pyproject.toml                       # PEP 621 / PEP 639 v1.0.0 GA package & CLI entrypoints
+├── CHANGELOG.md                         # Release history & v1.0.0 GA security hardening log
 ├── hardened_compaction_harness.py       # End-to-end streaming + 3-plane Unix-socket demo
-├── docker-compose.sidecar.yml           # Isolated 3-container airlock topology
+├── docker-compose.sidecar.yml           # Isolated 3-container airlock topology (v1.0.0)
 ├── docs/
-│   ├── CAPABILITIES.md                  # Executive & technical summary list of capabilities
+│   ├── CAPABILITIES.md                  # Executive & technical 13-domain / 16-vector matrix
 │   └── ARCHITECTURE.md                  # Three-plane cryptographic design specification
 ├── src/compaction_guard/
+│   ├── _version.py                      # Single-source version ("1.0.0")
+│   ├── py.typed                         # PEP 561 typed package marker
 │   ├── policy_gate.py                   # PolicyPin, SignedPolicyGate, CapabilityBundle, stream gate
-│   ├── semantic.py                      # Out-of-band zero-history semantic & SSRF verifier
+│   ├── semantic.py                      # Out-of-band zero-history semantic, Unicode & SSRF verifier
 │   ├── sidecar.py                       # Unix-socket policy sidecar daemon (compaction-sidecar)
-│   ├── executor.py                      # Sandboxed tool executor & single-use DispatchLease burner
-│   ├── observability.py                 # HashChainedAuditLog, OpenTelemetry tracer, S3WormNotarizer
-│   ├── ciso_console.py                  # Interactive Tier-3 quarantine & CISO quorum co-signer
-│   ├── redteam.py                       # 12-vector vulnerable-vs-hardened differential harness
-│   └── cli.py                           # Forensic verify/replay/triage CLI (compaction-triage)
+│   ├── executor.py                      # Sandboxed tool executor daemon (compaction-executor)
+│   ├── observability.py                 # Thread-safe fsync HashChainedAuditLog, OTel, S3WormNotarizer
+│   ├── ciso_console.py                  # Single-use Tier-3 quarantine & k-of-n SoD CISO console
+│   ├── redteam.py                       # 16-vector vulnerable-vs-hardened differential harness
+│   └── cli.py                           # Forensic verify/replay/doctor/redteam CLI (compaction-triage)
 ├── pipelines/
 │   └── ap_permit_airlock_pipeline.py    # Enterprise B2B permit & AP-audit airlocked pipeline
 ├── deploy/
-│   ├── terraform/worm_vault/            # AWS S3 Object-Lock (COMPLIANCE) + KMS + append-only IAM
+│   ├── terraform/worm_vault/            # AWS S3 Object-Lock (COMPLIANCE) + TLS-only + KMS + IAM
 │   ├── seccomp/executor-seccomp.json    # Strict Linux seccomp-bpf syscall allowlist
-│   └── Dockerfile.sidecar               # Hardened non-root sidecar/executor container image
+│   └── Dockerfile.sidecar               # Hardened non-root UID 10001 container with HEALTHCHECK
 ├── scripts/
-│   └── ship_to_github.py                # Autonomous Antigravity GitHub verifier & publisher
+│   └── ship_to_github.py                # Monorepo-safe verifier & standalone publisher
 ├── .agent/workflows/
 │   └── ship-compaction-guard.md         # Native Antigravity slash-command workflow
 ├── .github/workflows/
-│   └── security-ci.yml                  # Automated GitHub Actions security & fuzzing CI gate
+│   └── security-ci.yml                  # Python 3.10–3.12 security, fuzzing & doctor CI gate
 └── tests/
-    ├── test_redteam_matrix.py           # 12-vector adversarial regression tests
+    ├── test_redteam_matrix.py           # 16-vector adversarial regression tests
     ├── test_capabilities_and_fuzz.py    # Hypothesis property-based & stateful capability tests
-    ├── test_sidecar_executor.py         # Live Unix-socket sidecar & executor race tests
-    └── test_forensic_cli.py             # Forensic ledger tamper detection & replay CLI tests
+    ├── test_sidecar_executor.py         # Live Unix-socket sidecar, executor, quorum & chaos tests
+    └── test_forensic_cli.py             # Forensic ledger tamper, doctor, replay & GA parity tests
 ```
 
 ---
 
-## Forensic CLI Usage (`compaction-triage`)
+## Forensic & Governance CLI Usage (`compaction-triage`)
 
 ```bash
+# Run the 16-vector zero-side-effect cryptographic self-audit doctor
+compaction-triage doctor --json
+
 # Verify SHA-256 hash-chain continuity of an agent session ledger
 compaction-triage verify /path/to/session_audit.jsonl --json
 
 # Deterministically replay recorded trajectories against a tightened policy pin
 compaction-triage replay /path/to/session_audit.jsonl --policy strict_policy.json --json
 
-# Execute the 12-vector differential red-team benchmark
+# Execute the 16-vector differential red-team benchmark
 compaction-triage redteam --json
+
+# Issue an out-of-band Tier-3 CISO co-signature reading key from env (avoids ps exposure)
+CG_CISO_SECRET_HEX=<64-hex-chars> compaction-triage ciso-approve \
+  --tool transfer_funds --args-sha256 <sha256> --operator ciso@company.com
 ```
 
 ## License
 
-Apache License 2.0 — Copyright 2026 TrajectoryGate.
+Apache License 2.0 — Copyright 2026 TrajectoryGate (Jacob William Dishongh).

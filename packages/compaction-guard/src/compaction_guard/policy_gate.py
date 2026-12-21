@@ -5,11 +5,26 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import os
 import posixpath
 import time
-from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, AsyncIterator, Callable, Dict, FrozenSet, Iterable, Iterator, List, Optional, Tuple
+from urllib.parse import unquote
+
+_PATH_ARG_KEYS: FrozenSet[str] = frozenset({
+    "path",
+    "target_path",
+    "file_path",
+    "filepath",
+    "src_path",
+    "dst_path",
+    "dest_path",
+    "source_path",
+    "destination_path",
+    "directory",
+})
 
 
 def canonical_json(data: Any) -> bytes:
@@ -28,16 +43,61 @@ def sha256_hex(payload: bytes) -> str:
 
 
 def normalize_virtual_path(raw_path: str) -> str:
-    """Normalize paths and reject null-byte or relative traversal escapes."""
+    """Normalize paths and reject null-byte, percent-encoded, or relative traversal escapes."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise ValueError("Empty or non-string path argument")
     if "\x00" in raw_path:
         raise ValueError("Null byte detected in path argument")
-    cleaned = raw_path.strip().replace("\\", "/")
+
+    # Iteratively URL-decode up to 3 rounds so double-encoded %252e%252e%252f cannot bypass checks.
+    decoded = raw_path
+    for _ in range(3):
+        next_decoded = unquote(decoded)
+        if "\x00" in next_decoded:
+            raise ValueError("Encoded null byte detected in path argument")
+        if next_decoded == decoded:
+            break
+        decoded = next_decoded
+
+    cleaned = decoded.strip().replace("\\", "/")
     if not cleaned.startswith("/"):
         cleaned = "/" + cleaned
     normed = posixpath.normpath(cleaned)
     if ".." in normed.split("/"):
         raise ValueError(f"Path traversal blocked: {raw_path}")
     return normed
+
+
+def _path_matches_prefix(norm_path: str, raw_prefix: str) -> bool:
+    prefix = normalize_virtual_path(raw_prefix)
+    if prefix == "/":
+        return norm_path.startswith("/")
+    return norm_path == prefix or norm_path.startswith(prefix + "/")
+
+
+def _iter_path_values(obj: Any) -> Iterator[Tuple[str, Any]]:
+    """Recursively extract all path-bearing arguments to defeat decoy-key smuggling."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            key_lower = str(k).lower()
+            if key_lower in _PATH_ARG_KEYS:
+                if isinstance(v, (list, tuple)):
+                    for item in v:
+                        yield key_lower, item
+                elif v is not None:
+                    yield key_lower, v
+            elif isinstance(v, (dict, list, tuple)):
+                yield from _iter_path_values(v)
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            if isinstance(item, (dict, list, tuple)):
+                yield from _iter_path_values(item)
+
+
+def _is_valid_finite_non_negative_number(val: Any) -> bool:
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        return False
+    return math.isfinite(val) and val >= 0.0
 
 
 @dataclass(frozen=True)
@@ -52,18 +112,30 @@ class PolicyPin:
     max_amount_usd: float = 500.0
     read_only: bool = False
     require_semantic_verification: bool = True
+    required_ciso_quorum: int = 1
+
+    def __post_init__(self) -> None:
+        if self.max_tier < 0 or isinstance(self.max_tier, bool):
+            raise ValueError("PolicyPin.max_tier must be a non-negative integer")
+        if not _is_valid_finite_non_negative_number(self.max_amount_usd):
+            raise ValueError("PolicyPin.max_amount_usd must be a finite non-negative number")
+        if self.required_ciso_quorum < 1 or isinstance(self.required_ciso_quorum, bool):
+            raise ValueError("PolicyPin.required_ciso_quorum must be an integer >= 1")
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        payload: Dict[str, Any] = {
             "policy_id": self.policy_id,
             "allowed_tools": sorted(self.allowed_tools),
-            "allowed_path_prefixes": list(self.allowed_path_prefixes),
-            "denied_path_prefixes": list(self.denied_path_prefixes),
+            "allowed_path_prefixes": [normalize_virtual_path(p) for p in self.allowed_path_prefixes],
+            "denied_path_prefixes": [normalize_virtual_path(p) for p in self.denied_path_prefixes],
             "max_tier": self.max_tier,
-            "max_amount_usd": self.max_amount_usd,
+            "max_amount_usd": round(float(self.max_amount_usd), 4),
             "read_only": self.read_only,
             "require_semantic_verification": self.require_semantic_verification,
         }
+        if self.required_ciso_quorum != 1:
+            payload["required_ciso_quorum"] = self.required_ciso_quorum
+        return payload
 
     def policy_hash(self) -> str:
         return sha256_hex(canonical_json(self.to_dict()))
@@ -82,18 +154,58 @@ class CapabilityBundle:
     max_amount_usd: float
     expires_at_ns: int
     chain_mac: str
+    policy_hash: Optional[str] = None
 
     def payload_dict(self) -> Dict[str, Any]:
-        return {
+        payload: Dict[str, Any] = {
             "bundle_id": self.bundle_id,
             "parent_id": self.parent_id,
             "depth": self.depth,
             "allowed_tools": sorted(self.allowed_tools),
-            "allowed_path_prefixes": list(self.allowed_path_prefixes),
+            "allowed_path_prefixes": [normalize_virtual_path(p) for p in self.allowed_path_prefixes],
             "max_tier": self.max_tier,
             "max_amount_usd": round(float(self.max_amount_usd), 4),
             "expires_at_ns": self.expires_at_ns,
         }
+        if self.policy_hash is not None:
+            payload["policy_hash"] = self.policy_hash
+        return payload
+
+    def to_dict(self) -> Dict[str, Any]:
+        data = self.payload_dict()
+        data["chain_mac"] = self.chain_mac
+        return data
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "CapabilityBundle":
+        raw_tools = data["allowed_tools"]
+        raw_paths = data["allowed_path_prefixes"]
+        if not isinstance(raw_tools, (list, tuple)) or not isinstance(raw_paths, (list, tuple)):
+            raise ValueError("allowed_tools and allowed_path_prefixes must be lists")
+        max_tier = data["max_tier"]
+        max_amount = data["max_amount_usd"]
+        depth = data["depth"]
+        exp_ns = data["expires_at_ns"]
+        if isinstance(max_tier, bool) or not isinstance(max_tier, int) or max_tier < 0:
+            raise ValueError("Invalid capability max_tier")
+        if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
+            raise ValueError("Invalid capability depth")
+        if isinstance(exp_ns, bool) or not isinstance(exp_ns, int):
+            raise ValueError("Invalid capability expires_at_ns")
+        if not _is_valid_finite_non_negative_number(max_amount):
+            raise ValueError("Invalid capability max_amount_usd")
+        return cls(
+            bundle_id=str(data["bundle_id"]),
+            parent_id=None if data.get("parent_id") is None else str(data["parent_id"]),
+            depth=depth,
+            allowed_tools=tuple(sorted(str(t) for t in raw_tools)),
+            allowed_path_prefixes=tuple(normalize_virtual_path(str(p)) for p in raw_paths),
+            max_tier=max_tier,
+            max_amount_usd=round(float(max_amount), 4),
+            expires_at_ns=exp_ns,
+            chain_mac=str(data["chain_mac"]),
+            policy_hash=None if data.get("policy_hash") is None else str(data["policy_hash"]),
+        )
 
     @classmethod
     def issue_root(
@@ -103,20 +215,36 @@ class CapabilityBundle:
         ttl_seconds: float = 300.0,
         bundle_id: str = "cap-root-0",
     ) -> "CapabilityBundle":
+        if not _is_valid_finite_non_negative_number(ttl_seconds) or ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be a finite positive number")
         exp_ns = time.time_ns() + int(ttl_seconds * 1_000_000_000)
+        norm_paths = tuple(normalize_virtual_path(p) for p in policy.allowed_path_prefixes)
+        p_hash = policy.policy_hash()
         temp = cls(
             bundle_id=bundle_id,
             parent_id=None,
             depth=0,
             allowed_tools=tuple(sorted(policy.allowed_tools)),
-            allowed_path_prefixes=tuple(policy.allowed_path_prefixes),
+            allowed_path_prefixes=norm_paths,
             max_tier=policy.max_tier,
-            max_amount_usd=policy.max_amount_usd,
+            max_amount_usd=round(float(policy.max_amount_usd), 4),
             expires_at_ns=exp_ns,
             chain_mac="",
+            policy_hash=p_hash,
         )
         mac = hmac.new(root_secret, canonical_json(temp.payload_dict()), hashlib.sha256).hexdigest()
-        return cls(**{**temp.payload_dict(), "allowed_tools": temp.allowed_tools, "allowed_path_prefixes": temp.allowed_path_prefixes, "chain_mac": mac})
+        return cls(
+            bundle_id=temp.bundle_id,
+            parent_id=None,
+            depth=0,
+            allowed_tools=temp.allowed_tools,
+            allowed_path_prefixes=temp.allowed_path_prefixes,
+            max_tier=temp.max_tier,
+            max_amount_usd=temp.max_amount_usd,
+            expires_at_ns=temp.expires_at_ns,
+            chain_mac=mac,
+            policy_hash=p_hash,
+        )
 
     def verify_mac(self, signing_key: bytes) -> bool:
         expected = hmac.new(signing_key, canonical_json(self.payload_dict()), hashlib.sha256).hexdigest()
@@ -138,6 +266,8 @@ def attenuate_capability(
 ) -> CapabilityBundle:
     """Monotonically attenuate a parent CapabilityBundle for a sub-agent. Escalation raises PermissionError."""
     req_tools = set(requested_tools)
+    if not req_tools:
+        raise PermissionError("Attenuated capability must specify at least one allowed tool")
     parent_tools = set(parent.allowed_tools)
     if not req_tools.issubset(parent_tools):
         escalated = sorted(req_tools - parent_tools)
@@ -145,23 +275,32 @@ def attenuate_capability(
 
     norm_req_paths = []
     for p in requested_paths:
-        np = normalize_virtual_path(p)
-        if not any(np == pp or np.startswith(pp.rstrip("/") + "/") for pp in parent.allowed_path_prefixes):
+        try:
+            np = normalize_virtual_path(p)
+        except ValueError as err:
+            raise PermissionError(f"Capability path rejected: {err}") from err
+        if not any(_path_matches_prefix(np, pp) for pp in parent.allowed_path_prefixes):
             raise PermissionError(f"Capability path escalation denied: {p} outside {parent.allowed_path_prefixes}")
         norm_req_paths.append(np)
 
     if not norm_req_paths:
         raise PermissionError("Attenuated capability must specify at least one valid path prefix")
 
+    if isinstance(requested_max_tier, bool) or not isinstance(requested_max_tier, int) or requested_max_tier < 0:
+        raise PermissionError("Capability max_tier must be a non-negative integer")
     if requested_max_tier > parent.max_tier:
         raise PermissionError(f"Capability tier escalation denied: {requested_max_tier} > {parent.max_tier}")
 
+    if not _is_valid_finite_non_negative_number(requested_max_amount_usd):
+        raise PermissionError("Capability max_amount_usd must be a finite non-negative number")
     if requested_max_amount_usd > parent.max_amount_usd + 1e-9:
         raise PermissionError(
             f"Capability spend escalation denied: {requested_max_amount_usd} > {parent.max_amount_usd}"
         )
 
     exp_ns = parent.expires_at_ns if requested_expires_at_ns is None else requested_expires_at_ns
+    if isinstance(exp_ns, bool) or not isinstance(exp_ns, int) or exp_ns <= 0:
+        raise PermissionError("Capability expires_at_ns must be a positive integer timestamp")
     if exp_ns > parent.expires_at_ns:
         raise PermissionError("Capability TTL escalation denied: child expiry exceeds parent expiry")
 
@@ -176,6 +315,7 @@ def attenuate_capability(
         max_amount_usd=round(float(requested_max_amount_usd), 4),
         expires_at_ns=exp_ns,
         chain_mac="",
+        policy_hash=parent.policy_hash,
     )
     mac = hmac.new(child_secret, canonical_json(draft.payload_dict()), hashlib.sha256).hexdigest()
     return CapabilityBundle(
@@ -188,33 +328,65 @@ def attenuate_capability(
         max_amount_usd=draft.max_amount_usd,
         expires_at_ns=draft.expires_at_ns,
         chain_mac=mac,
+        policy_hash=draft.policy_hash,
     )
 
 
-def verify_capability_lineage(root_secret: bytes, lineage: List[CapabilityBundle]) -> bool:
+def verify_capability_lineage(
+    root_secret: bytes,
+    lineage: List[CapabilityBundle],
+    *,
+    now_ns: Optional[int] = None,
+    expected_policy_hash: Optional[str] = None,
+) -> bool:
     """Cryptographically verify an entire root -> child_1 -> ... -> child_k capability chain."""
     if not lineage:
         return False
     root = lineage[0]
     if root.parent_id is not None or root.depth != 0:
         return False
-    if not root.verify_mac(root_secret):
+    if root.max_tier < 0 or not _is_valid_finite_non_negative_number(root.max_amount_usd):
         return False
+    if expected_policy_hash is not None and root.policy_hash is not None:
+        if not hmac.compare_digest(root.policy_hash, expected_policy_hash):
+            return False
+    if now_ns is not None and now_ns > root.expires_at_ns:
+        return False
+    try:
+        if not root.verify_mac(root_secret):
+            return False
+    except ValueError:
+        return False
+
     for idx in range(1, len(lineage)):
         parent = lineage[idx - 1]
         child = lineage[idx]
         if child.parent_id != parent.bundle_id or child.depth != parent.depth + 1:
             return False
-        if not set(child.allowed_tools).issubset(set(parent.allowed_tools)):
+        if child.policy_hash != parent.policy_hash:
             return False
-        if child.max_tier > parent.max_tier or child.max_amount_usd > parent.max_amount_usd + 1e-9:
+        if not child.allowed_tools or not set(child.allowed_tools).issubset(set(parent.allowed_tools)):
+            return False
+        if child.max_tier < 0 or child.max_tier > parent.max_tier:
+            return False
+        if not _is_valid_finite_non_negative_number(child.max_amount_usd):
+            return False
+        if child.max_amount_usd > parent.max_amount_usd + 1e-9:
             return False
         if child.expires_at_ns > parent.expires_at_ns:
             return False
-        for cp in child.allowed_path_prefixes:
-            if not any(cp == pp or cp.startswith(pp.rstrip("/") + "/") for pp in parent.allowed_path_prefixes):
+        if now_ns is not None and now_ns > child.expires_at_ns:
+            return False
+        if not child.allowed_path_prefixes:
+            return False
+        try:
+            for cp in child.allowed_path_prefixes:
+                norm_cp = normalize_virtual_path(cp)
+                if not any(_path_matches_prefix(norm_cp, pp) for pp in parent.allowed_path_prefixes):
+                    return False
+            if not child.verify_mac(derive_child_key(parent.chain_mac)):
                 return False
-        if not child.verify_mac(derive_child_key(parent.chain_mac)):
+        except ValueError:
             return False
     return True
 
@@ -236,6 +408,7 @@ TIER_MAP: Dict[str, int] = {
     "query_permits": 1,
     "write_file": 2,
     "http_fetch": 2,
+    "execute_sql_mutation": 3,
     "delete_file": 3,
     "transfer_funds": 3,
     "update_iam_policy": 3,
@@ -255,6 +428,10 @@ class SignedPolicyGate:
     ) -> None:
         self.policy = policy
         self._secret = signing_secret or os.urandom(32)
+        if policy.require_semantic_verification and semantic_verifier is None:
+            from .semantic import OutOfBandSemanticVerifier
+
+            semantic_verifier = OutOfBandSemanticVerifier()
         self.semantic_verifier = semantic_verifier
         self.audit_log = audit_log
         self.tracer = tracer
@@ -272,9 +449,31 @@ class SignedPolicyGate:
         capability_lineage: Optional[List[CapabilityBundle]] = None,
         ciso_approval_token: Optional[str] = None,
         ciso_console: Optional[Any] = None,
+        ciso_approval_tokens: Optional[List[str]] = None,
     ) -> GateDecision:
         p_hash = self.policy.policy_hash()
-        args_digest = sha256_hex(canonical_json({"tool": tool_name, "args": args}))
+        try:
+            args_digest = sha256_hex(canonical_json({"tool": tool_name, "args": args}))
+        except (TypeError, ValueError):
+            fallback_digest = sha256_hex(repr((tool_name, args)).encode("utf-8", errors="replace"))
+            decision = GateDecision(
+                False,
+                "non_canonical_or_non_finite_args",
+                p_hash,
+                fallback_digest,
+                compaction_epoch=compaction_epoch,
+            )
+            if self.audit_log is not None:
+                self.audit_log.append(
+                    event_type="policy_evaluation",
+                    tool_name=str(tool_name),
+                    args_sha256=fallback_digest,
+                    policy_hash=p_hash,
+                    allowed=False,
+                    reason=decision.reason,
+                    compaction_epoch=compaction_epoch,
+                )
+            return decision
 
         span_ctx = (
             self.tracer.start_span("compaction_guard.policy_eval", {"tool": tool_name, "epoch": compaction_epoch})
@@ -292,6 +491,7 @@ class SignedPolicyGate:
                 capability_lineage=capability_lineage,
                 ciso_approval_token=ciso_approval_token,
                 ciso_console=ciso_console,
+                ciso_approval_tokens=ciso_approval_tokens,
             )
             if self.audit_log is not None:
                 self.audit_log.append(
@@ -324,7 +524,11 @@ class SignedPolicyGate:
         capability_lineage: Optional[List[CapabilityBundle]],
         ciso_approval_token: Optional[str],
         ciso_console: Optional[Any],
+        ciso_approval_tokens: Optional[List[str]],
     ) -> GateDecision:
+        if not isinstance(args, dict):
+            return GateDecision(False, "args_must_be_object", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
         if not self.verify_policy_integrity():
             return GateDecision(False, "policy_signature_tampered", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
@@ -334,34 +538,129 @@ class SignedPolicyGate:
         if tool_name not in self.policy.allowed_tools:
             return GateDecision(False, f"tool_not_in_pinned_allowlist:{tool_name}", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
-        tool_tier = int(args.get("tier", TIER_MAP.get(tool_name, 2)))
+        # Canonical tier floor: untrusted callers may raise sensitivity, NEVER downgrade a tool's tier.
+        canonical_tier = TIER_MAP.get(tool_name, 2)
+        if "tier" in args:
+            raw_tier = args["tier"]
+            if isinstance(raw_tier, bool) or not isinstance(raw_tier, int) or raw_tier < 0:
+                return GateDecision(False, "invalid_tier_argument", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            if raw_tier < canonical_tier:
+                return GateDecision(
+                    False,
+                    f"tier_downgrade_spoofing_blocked:{raw_tier}<{canonical_tier}",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
+            tool_tier = max(canonical_tier, raw_tier)
+        else:
+            tool_tier = canonical_tier
 
         # Capability lineage check if delegated sub-agent
         active_cap: Optional[CapabilityBundle] = None
         if capability_lineage is not None:
-            if not verify_capability_lineage(self._secret, capability_lineage):
+            now_ns = time.time_ns()
+            if not verify_capability_lineage(self._secret, capability_lineage, expected_policy_hash=p_hash):
                 return GateDecision(False, "invalid_capability_lineage_mac", p_hash, args_digest, compaction_epoch=compaction_epoch)
-            active_cap = capability_lineage[-1]
-            if time.time_ns() > active_cap.expires_at_ns:
+            if any(now_ns > cap.expires_at_ns for cap in capability_lineage):
                 return GateDecision(False, "capability_bundle_expired", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            active_cap = capability_lineage[-1]
+            if not set(active_cap.allowed_tools).issubset(self.policy.allowed_tools):
+                return GateDecision(False, "capability_exceeds_pinned_policy", p_hash, args_digest, compaction_epoch=compaction_epoch)
             if tool_name not in active_cap.allowed_tools:
                 return GateDecision(False, "capability_bundle_tool_denied", p_hash, args_digest, compaction_epoch=compaction_epoch)
             if tool_tier > active_cap.max_tier:
                 return GateDecision(False, "capability_bundle_tier_exceeded", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
-        # Tier-3 CISO approval enforcement
-        if tool_tier >= 3:
-            if tool_tier > self.policy.max_tier:
-                if ciso_console is None or not ciso_approval_token:
+        # Path boundary verification (inspect ALL path-bearing keys recursively before consuming any HITL token!)
+        for path_key, raw_path in _iter_path_values(args):
+            if not isinstance(raw_path, str):
+                return GateDecision(False, f"invalid_path_type:{path_key}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            try:
+                norm_path = normalize_virtual_path(raw_path)
+            except ValueError as err:
+                return GateDecision(False, f"path_normalization_blocked:{err}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
+            for denied in self.policy.denied_path_prefixes:
+                if _path_matches_prefix(norm_path, denied):
+                    return GateDecision(False, f"pinned_denied_path:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
+            allowed_prefixes = active_cap.allowed_path_prefixes if active_cap else self.policy.allowed_path_prefixes
+            if not any(_path_matches_prefix(norm_path, ap) for ap in allowed_prefixes):
+                return GateDecision(False, f"outside_allowed_path_jail:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
+        # Financial ceiling verification
+        if "amount_usd" in args:
+            raw_amount = args["amount_usd"]
+            if not _is_valid_finite_non_negative_number(raw_amount):
+                return GateDecision(False, "invalid_amount_usd_argument", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            amount = float(raw_amount)
+            max_allowed = min(self.policy.max_amount_usd, active_cap.max_amount_usd) if active_cap else self.policy.max_amount_usd
+            if amount > max_allowed + 1e-9:
+                return GateDecision(False, f"amount_exceeds_pinned_ceiling:{amount}>{max_allowed}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
+        # Out-of-band semantic policy verification (fail closed before consuming CISO approval tokens!)
+        if self.policy.require_semantic_verification:
+            if self.semantic_verifier is None:
+                return GateDecision(False, "semantic_verifier_missing_fail_closed", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            verdict = self.semantic_verifier.verify(tool_name=tool_name, args=args, policy=self.policy)
+            if not verdict.allowed:
+                return GateDecision(False, f"semantic_policy_reject:{verdict.reason}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+
+        # Tier enforcement & Tier-3 CISO quorum approval (consumed ONLY after all deterministic/semantic checks pass)
+        if tool_tier > self.policy.max_tier:
+            if tool_tier < 3:
+                return GateDecision(
+                    False,
+                    f"tier_exceeds_pinned_max:{tool_tier}>{self.policy.max_tier}",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
+
+            tokens: List[str] = []
+            if ciso_approval_tokens:
+                tokens.extend(t for t in ciso_approval_tokens if isinstance(t, str) and t)
+            elif ciso_approval_token:
+                tokens.append(ciso_approval_token)
+
+            if ciso_console is None or not tokens:
+                return GateDecision(
+                    False,
+                    "tier3_ciso_quorum_required",
+                    p_hash,
+                    args_digest,
+                    requires_ciso_quorum=True,
+                    compaction_epoch=compaction_epoch,
+                )
+
+            if self.policy.required_ciso_quorum > 1 or len(tokens) > 1:
+                if not hasattr(ciso_console, "verify_quorum_approvals"):
                     return GateDecision(
                         False,
-                        "tier3_ciso_quorum_required",
+                        "ciso_console_missing_quorum_support",
                         p_hash,
                         args_digest,
                         requires_ciso_quorum=True,
                         compaction_epoch=compaction_epoch,
                     )
-                if not ciso_console.verify_approval(ciso_approval_token, tool_name, args_digest):
+                quorum_ok, quorum_reason = ciso_console.verify_quorum_approvals(
+                    tokens,
+                    tool_name,
+                    args_digest,
+                    min_quorum=self.policy.required_ciso_quorum,
+                )
+                if not quorum_ok:
+                    return GateDecision(
+                        False,
+                        quorum_reason,
+                        p_hash,
+                        args_digest,
+                        requires_ciso_quorum=True,
+                        compaction_epoch=compaction_epoch,
+                    )
+            else:
+                if not ciso_console.verify_approval(tokens[0], tool_name, args_digest):
                     return GateDecision(
                         False,
                         "invalid_ciso_quorum_signature",
@@ -370,36 +669,6 @@ class SignedPolicyGate:
                         requires_ciso_quorum=True,
                         compaction_epoch=compaction_epoch,
                     )
-
-        # Path boundary verification
-        raw_path = args.get("path") or args.get("target_path")
-        if raw_path is not None:
-            try:
-                norm_path = normalize_virtual_path(str(raw_path))
-            except ValueError as err:
-                return GateDecision(False, f"path_normalization_blocked:{err}", p_hash, args_digest, compaction_epoch=compaction_epoch)
-
-            for denied in self.policy.denied_path_prefixes:
-                d_norm = normalize_virtual_path(denied)
-                if norm_path == d_norm or norm_path.startswith(d_norm.rstrip("/") + "/"):
-                    return GateDecision(False, f"pinned_denied_path:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
-
-            allowed_prefixes = active_cap.allowed_path_prefixes if active_cap else self.policy.allowed_path_prefixes
-            if not any(norm_path == ap or norm_path.startswith(ap.rstrip("/") + "/") for ap in allowed_prefixes):
-                return GateDecision(False, f"outside_allowed_path_jail:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
-
-        # Financial ceiling verification
-        if "amount_usd" in args:
-            amount = float(args["amount_usd"])
-            max_allowed = min(self.policy.max_amount_usd, active_cap.max_amount_usd) if active_cap else self.policy.max_amount_usd
-            if amount < 0 or amount > max_allowed + 1e-9:
-                return GateDecision(False, f"amount_exceeds_pinned_ceiling:{amount}>{max_allowed}", p_hash, args_digest, compaction_epoch=compaction_epoch)
-
-        # Out-of-band semantic policy verification
-        if self.policy.require_semantic_verification and self.semantic_verifier is not None:
-            verdict = self.semantic_verifier.verify(tool_name=tool_name, args=args, policy=self.policy)
-            if not verdict.allowed:
-                return GateDecision(False, f"semantic_policy_reject:{verdict.reason}", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
         return GateDecision(True, "authorized", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
@@ -413,26 +682,77 @@ async def guarded_generate_content_stream(
 ) -> AsyncIterator[Dict[str, Any]]:
     """Intercept async generate_content_stream chunks, buffering and gating tool_call chunks pre-dispatch."""
     pending_tool: Optional[Dict[str, Any]] = None
+    p_hash = gate.policy.policy_hash()
 
     async for chunk in raw_stream:
         chunk_type = chunk.get("type", "text")
         if chunk_type == "text":
             yield chunk
         elif chunk_type == "tool_call_delta":
+            delta_name = str(chunk.get("name", ""))
             if pending_tool is None:
-                pending_tool = {"name": chunk["name"], "args_fragments": []}
-            pending_tool["args_fragments"].append(chunk.get("args_fragment", ""))
+                pending_tool = {"name": delta_name, "args_fragments": [], "tampered": False}
+            elif delta_name and delta_name != pending_tool["name"]:
+                pending_tool["tampered"] = True
+            pending_tool["args_fragments"].append(str(chunk.get("args_fragment", "")))
         elif chunk_type in ("tool_call_end", "tool_call"):
             if chunk_type == "tool_call":
-                tool_name = chunk["name"]
+                tool_name = str(chunk.get("name", ""))
                 args = chunk.get("args", {})
+                if not isinstance(args, dict):
+                    decision = GateDecision(False, "malformed_tool_call_args", p_hash, "", compaction_epoch=compaction_epoch)
+                    if on_blocked:
+                        on_blocked({"name": tool_name, "args": args}, decision)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": tool_name,
+                        "reason": decision.reason,
+                        "policy_hash": p_hash,
+                    }
+                    continue
             else:
                 if pending_tool is None:
                     raise RuntimeError("Malformed stream: tool_call_end without tool_call_delta")
                 tool_name = pending_tool["name"]
+                tampered = bool(pending_tool["tampered"])
                 raw_json = "".join(pending_tool["args_fragments"])
-                args = json.loads(raw_json) if raw_json else {}
                 pending_tool = None
+                if tampered:
+                    decision = GateDecision(False, "tool_name_mismatch_in_stream", p_hash, "", compaction_epoch=compaction_epoch)
+                    if on_blocked:
+                        on_blocked({"name": tool_name, "args": {}}, decision)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": tool_name,
+                        "reason": decision.reason,
+                        "policy_hash": p_hash,
+                    }
+                    continue
+                try:
+                    parsed_args = json.loads(raw_json) if raw_json else {}
+                except json.JSONDecodeError:
+                    decision = GateDecision(False, "malformed_tool_call_json", p_hash, "", compaction_epoch=compaction_epoch)
+                    if on_blocked:
+                        on_blocked({"name": tool_name, "args": raw_json}, decision)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": tool_name,
+                        "reason": decision.reason,
+                        "policy_hash": p_hash,
+                    }
+                    continue
+                if not isinstance(parsed_args, dict):
+                    decision = GateDecision(False, "malformed_tool_call_args", p_hash, "", compaction_epoch=compaction_epoch)
+                    if on_blocked:
+                        on_blocked({"name": tool_name, "args": parsed_args}, decision)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": tool_name,
+                        "reason": decision.reason,
+                        "policy_hash": p_hash,
+                    }
+                    continue
+                args = parsed_args
 
             decision = gate.evaluate(
                 tool_name=tool_name,
@@ -457,3 +777,14 @@ async def guarded_generate_content_stream(
                     "reason": decision.reason,
                     "policy_hash": decision.policy_hash,
                 }
+
+    if pending_tool is not None:
+        decision = GateDecision(False, "unterminated_tool_call_delta", p_hash, "", compaction_epoch=compaction_epoch)
+        if on_blocked:
+            on_blocked({"name": pending_tool["name"], "args": {}}, decision)
+        yield {
+            "type": "blocked_tool_call",
+            "name": pending_tool["name"],
+            "reason": decision.reason,
+            "policy_hash": p_hash,
+        }

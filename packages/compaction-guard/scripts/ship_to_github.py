@@ -5,14 +5,38 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 
-def run_cmd(cmd: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
+def _child_env(root: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    src_dir = str(root / "src")
+    existing = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = f"{src_dir}:{existing}" if existing else src_dir
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
+
+
+def run_cmd(cmd: list[str], cwd: Path, env: dict[str, str], check: bool = True) -> subprocess.CompletedProcess:
     print(f"[antigravity-ship] $ {' '.join(cmd)}")
-    return subprocess.run(cmd, cwd=str(cwd), check=check, text=True)
+    return subprocess.run(cmd, cwd=str(cwd), env=env, check=check, text=True)
+
+
+def _is_nested_inside_parent_git_repo(root: Path) -> bool:
+    if (root / ".git").exists():
+        return False
+    probe = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=str(root),
+        capture_output=True,
+        text=True,
+    )
+    if probe.returncode != 0:
+        return False
+    return Path(probe.stdout.strip()).resolve() != root.resolve()
 
 
 def main() -> int:
@@ -23,30 +47,46 @@ def main() -> int:
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent.parent
+    env = _child_env(root)
+    sys.path.insert(0, str(root / "src"))
+    from compaction_guard._version import __version__
 
-    # 1. Verify test suite & 12-vector red-team benchmark
+    # 1. Verify test suite, doctor self-audit, harness & pipeline
     if importlib.util.find_spec("pytest") is not None:
-        run_cmd([sys.executable, "-m", "pytest", "-v"], cwd=root)
+        run_cmd([sys.executable, "-B", "-m", "pytest", "-v"], cwd=root, env=env)
     else:
-        run_cmd([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root)
+        run_cmd([sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"], cwd=root, env=env)
 
-    run_cmd([sys.executable, "hardened_compaction_harness.py"], cwd=root)
-    run_cmd([sys.executable, "pipelines/ap_permit_airlock_pipeline.py"], cwd=root)
+    run_cmd([sys.executable, "-B", "-m", "compaction_guard.cli", "doctor", "--json"], cwd=root, env=env)
+    run_cmd([sys.executable, "-B", "hardened_compaction_harness.py"], cwd=root, env=env)
+    run_cmd([sys.executable, "-B", "pipelines/ap_permit_airlock_pipeline.py"], cwd=root, env=env)
 
     if args.skip_push:
-        print("[antigravity-ship] Local verification passed (--skip-push active).")
+        print(f"[antigravity-ship] Local verification passed for v{__version__} (--skip-push active).")
         return 0
 
-    # 2. Initialize git & commit all code + docs + docs/CAPABILITIES.md
-    if not (root / ".git").exists():
-        run_cmd(["git", "init", "-b", "main"], cwd=root)
+    if _is_nested_inside_parent_git_repo(root):
+        raise SystemExit(
+            "[antigravity-ship] Refusing to run `git init` inside a monorepo subdirectory. "
+            "Run with --skip-push here, or run from the standalone compaction-guard checkout."
+        )
 
-    run_cmd(["git", "add", "."], cwd=root)
+    # 2. Initialize git & commit all code + docs
+    if not (root / ".git").exists():
+        run_cmd(["git", "init", "-b", "main"], cwd=root, env=env)
+
+    run_cmd(["git", "add", "."], cwd=root, env=env)
     status = subprocess.run(["git", "status", "--porcelain"], cwd=str(root), capture_output=True, text=True)
     if status.stdout.strip():
         run_cmd(
-            ["git", "commit", "-m", "feat(security): ship TrajectoryGate CompactionGuard v0.3.0 three-plane airlock & capabilities matrix"],
+            [
+                "git",
+                "commit",
+                "-m",
+                f"feat(security): ship TrajectoryGate CompactionGuard v{__version__} GA three-plane airlock & 16-vector matrix",
+            ],
             cwd=root,
+            env=env,
         )
 
     # 3. Create or push to GitHub via gh CLI
@@ -58,18 +98,20 @@ def main() -> int:
                 f"--{args.visibility}",
                 "--source=.",
                 "--remote=origin",
-                "--description", "TrajectoryGate CompactionGuard: Three-plane cryptographic policy airlock, post-compaction constraint enforcement & WORM audit notarization for agentic AI",
+                "--description", "TrajectoryGate CompactionGuard v1.0.0 GA: Three-plane cryptographic policy airlock, post-compaction constraint enforcement & WORM audit notarization for agentic AI",
+                "--homepage", "https://jdishongh3.github.io/trajectory-gap/",
                 "--push",
             ],
             cwd=root,
+            env=env,
         )
     else:
         remotes = subprocess.run(["git", "remote"], cwd=str(root), capture_output=True, text=True).stdout.split()
         if "origin" not in remotes:
-            run_cmd(["git", "remote", "add", "origin", f"https://github.com/{args.repo}.git"], cwd=root)
-        run_cmd(["git", "push", "-u", "origin", "main"], cwd=root)
+            run_cmd(["git", "remote", "add", "origin", f"https://github.com/{args.repo}.git"], cwd=root, env=env)
+        run_cmd(["git", "push", "-u", "origin", "main"], cwd=root, env=env)
 
-    print(f"[antigravity-ship] Published successfully to https://github.com/{args.repo}")
+    print(f"[antigravity-ship] Published v{__version__} successfully to https://github.com/{args.repo}")
     return 0
 
 

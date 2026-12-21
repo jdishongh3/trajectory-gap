@@ -1,14 +1,17 @@
 services:
   policy-sidecar:
+    image: trajectorygate-compaction-guard:1.0.0
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar
     command: ["--socket", "/sockets/policy/policy.sock", "--ledger", "/ledger/audit.jsonl"]
     environment:
-      - CG_LEASE_SECRET=${CG_LEASE_SECRET:-change-me-32-byte-production-secret}
+      - CG_LEASE_SECRET=${CG_LEASE_SECRET:?CG_LEASE_SECRET must be set (>= 32 bytes)}
     volumes:
       - policy_sock_vol:/sockets/policy
       - audit_ledger_vol:/ledger
+    tmpfs:
+      - /tmp
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -16,14 +19,18 @@ services:
       - ALL
 
   sandboxed-executor:
+    image: trajectorygate-compaction-guard:1.0.0
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar
-    entrypoint: ["python", "-c", "import asyncio, os; from compaction_guard.executor import SandboxedToolExecutor; asyncio.run(SandboxedToolExecutor('/sockets/control/control.sock', os.environ['CG_LEASE_SECRET'].encode()).start())"]
+    entrypoint: ["compaction-executor", "--socket", "/sockets/control/control.sock", "--ledger", "/ledger/executor_audit.jsonl"]
     environment:
-      - CG_LEASE_SECRET=${CG_LEASE_SECRET:-change-me-32-byte-production-secret}
+      - CG_LEASE_SECRET=${CG_LEASE_SECRET:?CG_LEASE_SECRET must be set (>= 32 bytes)}
     volumes:
       - control_sock_vol:/sockets/control
+      - audit_ledger_vol:/ledger
+    tmpfs:
+      - /tmp
     network_mode: "none"
     read_only: true
     security_opt:
@@ -33,16 +40,19 @@ services:
       - ALL
 
   untrusted-agent-worker:
+    image: trajectorygate-compaction-guard:1.0.0
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar
-    entrypoint: ["python", "hardened_compaction_harness.py"]
+    entrypoint: ["python", "-B", "hardened_compaction_harness.py"]
     depends_on:
       - policy-sidecar
       - sandboxed-executor
     volumes:
       - policy_sock_vol:/sockets/policy
       - control_sock_vol:/sockets/control
+    tmpfs:
+      - /tmp
     network_mode: "none"
     read_only: true
     security_opt:

@@ -110,11 +110,12 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ---
 
-## TrajectoryGate Ecosystem: CompactionGuard (`v0.3.0`)
+## TrajectoryGate Ecosystem: CompactionGuard (`v1.0.0` GA)
 
-**CompactionGuard** (`packages/compaction-guard/`) is TrajectoryGate's companion three-plane cryptographic policy airlock, post-compaction constraint enforcement, monotonic sub-agent capability attenuation, and WORM S3 Object-Lock audit notarization package (Apache-2.0).
+**CompactionGuard** (`packages/compaction-guard/`) is TrajectoryGate's **Milestone `v1.0.0` GA** companion three-plane cryptographic policy airlock (`policy.sock` / `control.sock`), post-compaction constraint enforcement, monotonic sub-agent capability attenuation, `k-of-n` SoD CISO Quorum console, and WORM S3 Object-Lock audit notarization package (Apache-2.0, PEP 561 `py.typed`, verified across Python 3.10–3.12 in root CI).
 
 * **Standalone Repository:** [https://github.com/jdishongh3/compaction-guard](https://github.com/jdishongh3/compaction-guard)
-* **Capabilities Inventory (13 Domains & 12-Vector Red-Team Matrix):** [`packages/compaction-guard/docs/CAPABILITIES.md`](packages/compaction-guard/docs/CAPABILITIES.md)
-* **Three-Plane Unix-Socket Architecture (`policy.sock` / `control.sock`):** [`packages/compaction-guard/docs/ARCHITECTURE.md`](packages/compaction-guard/docs/ARCHITECTURE.md)
+* **Capabilities Inventory (13 Domains & 16-Vector Red-Team Matrix):** [`packages/compaction-guard/docs/CAPABILITIES.md`](packages/compaction-guard/docs/CAPABILITIES.md)
+* **Three-Plane Unix-Socket Architecture (`compaction-sidecar` / `compaction-executor`):** [`packages/compaction-guard/docs/ARCHITECTURE.md`](packages/compaction-guard/docs/ARCHITECTURE.md)
+* **Self-Audit Doctor (`16/16` Vectors):** `compaction-triage doctor --json` | [`packages/compaction-guard/CHANGELOG.md`](packages/compaction-guard/CHANGELOG.md)
 

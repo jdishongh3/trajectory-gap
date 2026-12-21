@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.10", "3.11", "3.12"]
 
     steps:
       - name: Checkout Repository
@@ -30,7 +30,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
-      - name: Run Red-Team Differential Audit Suite
+      - name: Run Red-Team Differential Audit Suite (16/16 Vectors)
         run: pytest -m redteam -v
 
       - name: Run Unix-Socket Sidecar & Sandboxed Executor Isolation Tests
@@ -39,7 +39,12 @@ jobs:
       - name: Run Hypothesis Property & Stateful Capability Attenuation Fuzzing
         run: pytest -m fuzz -v
 
-      - name: Run Forensic Replay & Tamper-Detection CLI Suite
+      - name: Run Forensic Replay, Doctor & Concurrency Chaos Suite
         run: |
           pytest -m forensic -v
-          compaction-triage redteam --json
+          compaction-triage doctor --json | grep -q '"all_passed": true'
+          compaction-triage redteam --json | grep -q '"pass_rate": "16/16"'
+          compaction-sidecar --check-config | grep -q '"status": "ready"'
+          compaction-executor --check-config | grep -q '"status": "ready"'
+          python -B hardened_compaction_harness.py | grep -q '"redteam_mitigated": "16/16"'
+          python -B pipelines/ap_permit_airlock_pipeline.py | grep -q "'sqli_attempt_blocked': True"

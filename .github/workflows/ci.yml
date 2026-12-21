@@ -75,3 +75,31 @@ jobs:
           python -c "import json; d = json.load(open('${RUNNER_TEMP}/mcp.cdx.json')); assert d['bomFormat'] == 'CycloneDX' and d['specVersion'] == '1.6'"
           python -m trajectory_gap.cli key-issue --db "${RUNNER_TEMP}/rbac_ci.db" --tenant treasury-ci --actor agent-ci --scopes proposals:submit,proposals:read | grep -q '"status": "issued"'
           python -m trajectory_gap.cli key-list --db "${RUNNER_TEMP}/rbac_ci.db" --tenant treasury-ci | grep -q 'treasury-ci'
+
+  compaction-guard:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    defaults:
+      run:
+        working-directory: packages/compaction-guard
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install CompactionGuard with Dev & Fuzzing Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run CompactionGuard Security, Chaos & Hypothesis Fuzzing Suite
+        run: |
+          pytest -v
+          compaction-triage doctor --json | grep -q '"all_passed": true'
+          compaction-triage redteam --json | grep -q '"pass_rate": "16/16"'
+          compaction-sidecar --check-config | grep -q '"status": "ready"'
+          compaction-executor --check-config | grep -q '"status": "ready"'
+          python -B hardened_compaction_harness.py | grep -q '"redteam_mitigated": "16/16"'
+          python -B pipelines/ap_permit_airlock_pipeline.py | grep -q "'sqli_attempt_blocked': True"

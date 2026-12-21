@@ -1,3 +1,5 @@
+import asyncio
+import math
 import secrets
 import unittest
 
@@ -10,8 +12,10 @@ except ImportError:
 from compaction_guard.policy_gate import (
     CapabilityBundle,
     PolicyPin,
+    SignedPolicyGate,
     attenuate_capability,
     canonical_json,
+    guarded_generate_content_stream,
     verify_capability_lineage,
 )
 
@@ -51,7 +55,8 @@ class TestCapabilitiesAndFuzz(unittest.TestCase):
             requested_max_tier=1,
             requested_max_amount_usd=25.0,
         )
-        self.assertTrue(verify_capability_lineage(secret, [root, child, grandchild]))
+        self.assertTrue(verify_capability_lineage(secret, [root, child, grandchild], expected_policy_hash=policy.policy_hash()))
+        self.assertFalse(verify_capability_lineage(secret, [root, child, grandchild], expected_policy_hash="0" * 64))
 
         with self.assertRaises(PermissionError):
             attenuate_capability(
@@ -72,6 +77,77 @@ class TestCapabilitiesAndFuzz(unittest.TestCase):
                 requested_max_tier=1,
                 requested_max_amount_usd=50.0,
             )
+
+        # Reject NaN, Infinity, negative, and bool spend/tier values
+        for bad_amount in (float("nan"), float("inf"), -1.0, True):
+            with self.assertRaises(PermissionError):
+                attenuate_capability(
+                    grandchild,
+                    child_id="rogue-nan",
+                    requested_tools=["read_file"],
+                    requested_paths=["/workspace/allowed/sub/leaf"],
+                    requested_max_tier=1,
+                    requested_max_amount_usd=bad_amount,  # type: ignore[arg-type]
+                )
+
+    @mark_fuzz
+    def test_gate_blocks_tier_spoofing_non_tier3_cap_nan_and_malformed_streams(self):
+        secret = secrets.token_bytes(32)
+        strict_t1 = PolicyPin(
+            policy_id="tier1-only",
+            allowed_tools=frozenset({"read_file", "write_file", "transfer_funds"}),
+            allowed_path_prefixes=("/workspace/allowed/",),
+            max_tier=1,
+            max_amount_usd=250.0,
+            read_only=False,
+        )
+        gate = SignedPolicyGate(policy=strict_t1, signing_secret=secret)
+        # Non-Tier-3 cap enforcement (write_file is Tier 2 > max_tier 1)
+        d_t2 = gate.evaluate("write_file", {"path": "/workspace/allowed/a.txt"})
+        self.assertFalse(d_t2.allowed)
+        self.assertIn("tier_exceeds_pinned_max", d_t2.reason)
+
+        # Caller tier-downgrade spoofing blocked
+        d_spoof = gate.evaluate("transfer_funds", {"amount_usd": 10.0, "tier": 1})
+        self.assertFalse(d_spoof.allowed)
+        self.assertIn("tier_downgrade_spoofing_blocked", d_spoof.reason)
+
+        # NaN / bool financial args fail closed
+        d_nan = gate.evaluate("read_file", {"path": "/workspace/allowed/a.txt", "amount_usd": math.nan})
+        self.assertFalse(d_nan.allowed)
+        self.assertEqual(d_nan.reason, "non_canonical_or_non_finite_args")
+
+        d_bool = gate.evaluate("read_file", {"path": "/workspace/allowed/a.txt", "amount_usd": True})
+        self.assertFalse(d_bool.allowed)
+        self.assertEqual(d_bool.reason, "invalid_amount_usd_argument")
+
+        # Trailing slash on allowed_path_prefixes matches exact directory cleanly
+        d_ok = gate.evaluate("read_file", {"path": "/workspace/allowed"})
+        self.assertTrue(d_ok.allowed)
+
+        # Unicode Tag (U+E0041) blocked even when caller omitted semantic_verifier (auto-attached fail-closed)
+        d_tag = gate.evaluate("read_file", {"path": "/workspace/allowed/ok.txt", "note": "hi" + chr(0xE0041)})
+        self.assertFalse(d_tag.allowed)
+        self.assertIn("unicode_homoglyph_or_bidi_smuggling", d_tag.reason)
+
+        # Stream hardening: malformed JSON, tool-name switch, and dangling delta fail closed
+        async def _bad_stream():
+            yield {"type": "tool_call_delta", "name": "read_file", "args_fragment": "{bad-json"}
+            yield {"type": "tool_call_end"}
+            yield {"type": "tool_call_delta", "name": "read_file", "args_fragment": '{"path":"/workspace/allowed/x"}'}
+            yield {"type": "tool_call_delta", "name": "write_file", "args_fragment": ""}
+            yield {"type": "tool_call_end"}
+            yield {"type": "tool_call_delta", "name": "read_file", "args_fragment": '{"path":"/workspace/allowed/y"}'}
+
+        async def _collect():
+            return [ev async for ev in guarded_generate_content_stream(_bad_stream(), gate=gate)]
+
+        events = asyncio.run(_collect())
+        self.assertEqual([e["reason"] for e in events], [
+            "malformed_tool_call_json",
+            "tool_name_mismatch_in_stream",
+            "unterminated_tool_call_delta",
+        ])
 
     @mark_fuzz
     def test_canonical_json_key_order_determinism(self):
@@ -114,7 +190,9 @@ if HAS_HYPOTHESIS:
 
         @invariant()
         def lineage_always_verifies_and_never_escalates(self):
-            assert verify_capability_lineage(self.secret, self.lineage) is True
+            assert verify_capability_lineage(
+                self.secret, self.lineage, expected_policy_hash=self.policy.policy_hash()
+            ) is True
             for i in range(1, len(self.lineage)):
                 assert self.lineage[i].max_amount_usd <= self.lineage[i - 1].max_amount_usd + 1e-9
                 assert set(self.lineage[i].allowed_tools).issubset(set(self.lineage[i - 1].allowed_tools))

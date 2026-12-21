@@ -12,9 +12,9 @@ from compaction_guard.redteam import run_differential_redteam_suite
 
 class TestRedTeamMatrix(unittest.TestCase):
     @mark_redteam
-    def test_full_12_vector_differential_redteam_matrix(self):
+    def test_full_16_vector_differential_redteam_matrix(self):
         results = asyncio.run(run_differential_redteam_suite())
-        self.assertEqual(len(results), 12)
+        self.assertEqual(len(results), 16)
         for case in results:
             self.assertEqual(
                 case.vulnerable_outcome, "EXPLOITED", f"Baseline did not reproduce {case.case_id}"

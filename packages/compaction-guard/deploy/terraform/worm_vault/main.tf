@@ -62,6 +62,10 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "worm_sse" {
 
 resource "aws_s3_bucket_object_lock_configuration" "worm_lock" {
   bucket = aws_s3_bucket.worm_audit_vault.id
+  depends_on = [
+    aws_s3_bucket_versioning.worm_versioning
+  ]
+
   rule {
     default_retention {
       mode = "COMPLIANCE"
@@ -70,7 +74,37 @@ resource "aws_s3_bucket_object_lock_configuration" "worm_lock" {
   }
 }
 
+resource "aws_s3_bucket_policy" "enforce_tls_only" {
+  bucket = aws_s3_bucket.worm_audit_vault.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "DenyInsecureTransport"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource = [
+          aws_s3_bucket.worm_audit_vault.arn,
+          "${aws_s3_bucket.worm_audit_vault.arn}/*"
+        ]
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
+      }
+    ]
+  })
+}
+
 data "aws_caller_identity" "current" {}
+
+locals {
+  notarizer_trusted_principals = length(var.trusted_principal_arns) > 0 ? var.trusted_principal_arns : [
+    "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"
+  ]
+}
 
 resource "aws_iam_role" "sidecar_notarizer_role" {
   name = "tg-compaction-guard-notarizer-${var.environment}"
@@ -78,7 +112,7 @@ resource "aws_iam_role" "sidecar_notarizer_role" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+      Principal = { AWS = local.notarizer_trusted_principals }
       Action    = "sts:AssumeRole"
     }]
   })

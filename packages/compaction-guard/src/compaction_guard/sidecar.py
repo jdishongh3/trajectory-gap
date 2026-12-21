@@ -9,14 +9,18 @@ import hmac
 import json
 import os
 import secrets
+import signal
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
+from ._version import __version__
 from .observability import HashChainedAuditLog, TelemetryTracer
-from .policy_gate import PolicyPin, SignedPolicyGate, canonical_json, sha256_hex
+from .policy_gate import CapabilityBundle, PolicyPin, SignedPolicyGate, canonical_json, sha256_hex
 from .semantic import OutOfBandSemanticVerifier
+
+_MAX_WIRE_LINE_BYTES = 65536
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,10 @@ class DispatchLease:
             return False, "dispatch_lease_expired"
         if self.tool_name != expected_tool:
             return False, "dispatch_lease_tool_mismatch"
-        actual_digest = sha256_hex(canonical_json({"tool": expected_tool, "args": actual_args}))
+        try:
+            actual_digest = sha256_hex(canonical_json({"tool": expected_tool, "args": actual_args}))
+        except (TypeError, ValueError):
+            return False, "dispatch_lease_non_canonical_args"
         if not hmac.compare_digest(self.args_sha256, actual_digest):
             return False, "dispatch_lease_args_tampered"
         expected_sig = hmac.new(lease_secret, canonical_json(self.payload_dict()), hashlib.sha256).hexdigest()
@@ -104,18 +111,26 @@ class CompactionSidecarDaemon:
         gate: SignedPolicyGate,
         lease_secret: bytes,
         lease_ttl_seconds: float = 15.0,
+        ciso_console: Optional[Any] = None,
     ) -> None:
+        if not isinstance(lease_secret, (bytes, bytearray)) or len(lease_secret) < 16:
+            raise ValueError("lease_secret must be at least 16 bytes")
         self.socket_path = Path(socket_path)
         self.gate = gate
-        self._lease_secret = lease_secret
+        self._lease_secret = bytes(lease_secret)
         self.lease_ttl_seconds = lease_ttl_seconds
+        self.ciso_console = ciso_console
         self._server: Optional[asyncio.AbstractServer] = None
 
     async def start(self) -> None:
         if self.socket_path.exists():
             self.socket_path.unlink()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        self._server = await asyncio.start_unix_server(self._handle_client, path=str(self.socket_path))
+        self._server = await asyncio.start_unix_server(
+            self._handle_client,
+            path=str(self.socket_path),
+            limit=_MAX_WIRE_LINE_BYTES,
+        )
         os.chmod(self.socket_path, 0o600)
 
     async def stop(self) -> None:
@@ -131,44 +146,93 @@ class CompactionSidecarDaemon:
             raw_line = await asyncio.wait_for(reader.readline(), timeout=5.0)
             if not raw_line:
                 return
-            req = json.loads(raw_line.decode("utf-8"))
-            action = req.get("action", "authorize")
-
-            if action == "health":
-                resp = {"ok": True, "policy_hash": self.gate.policy.policy_hash()}
-            elif action == "authorize":
-                tool_name = str(req["tool_name"])
-                args = dict(req.get("args", {}))
-                epoch = int(req.get("compaction_epoch", 0))
-                decision = self.gate.evaluate(tool_name=tool_name, args=args, compaction_epoch=epoch)
-                if decision.allowed:
-                    lease = DispatchLease.mint(
-                        lease_secret=self._lease_secret,
-                        tool_name=tool_name,
-                        args_sha256=decision.args_sha256,
-                        policy_hash=decision.policy_hash,
-                        ttl_seconds=self.lease_ttl_seconds,
-                    )
-                    resp = {"allowed": True, "reason": decision.reason, "lease": lease.to_dict()}
-                else:
-                    resp = {
-                        "allowed": False,
-                        "reason": decision.reason,
-                        "policy_hash": decision.policy_hash,
-                        "requires_ciso_quorum": decision.requires_ciso_quorum,
-                    }
+            if len(raw_line) > _MAX_WIRE_LINE_BYTES:
+                resp: Dict[str, Any] = {"allowed": False, "reason": "sidecar_payload_too_large"}
             else:
-                resp = {"allowed": False, "reason": f"unknown_sidecar_action:{action}"}
+                req = json.loads(raw_line.decode("utf-8"))
+                if not isinstance(req, dict):
+                    resp = {"allowed": False, "reason": "sidecar_request_must_be_object"}
+                else:
+                    resp = self._dispatch_request(req)
 
             writer.write(canonical_json(resp) + b"\n")
             await writer.drain()
-        except Exception as exc:
-            err_payload = canonical_json({"allowed": False, "reason": f"sidecar_error:{exc}"}) + b"\n"
+        except asyncio.LimitOverrunError:
+            err_payload = canonical_json({"allowed": False, "reason": "sidecar_payload_too_large"}) + b"\n"
+            writer.write(err_payload)
+            await writer.drain()
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            err_payload = canonical_json({"allowed": False, "reason": "sidecar_malformed_json"}) + b"\n"
+            writer.write(err_payload)
+            await writer.drain()
+        except Exception as exc:  # noqa: BLE001
+            err_payload = canonical_json({"allowed": False, "reason": f"sidecar_error:{type(exc).__name__}"}) + b"\n"
             writer.write(err_payload)
             await writer.drain()
         finally:
             writer.close()
             await writer.wait_closed()
+
+    def _dispatch_request(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        action = req.get("action", "authorize")
+        if action == "health":
+            return {"ok": True, "version": __version__, "policy_hash": self.gate.policy.policy_hash()}
+        if action != "authorize":
+            return {"allowed": False, "reason": f"unknown_sidecar_action:{action}"}
+
+        tool_name = req.get("tool_name")
+        if not isinstance(tool_name, str) or not tool_name:
+            return {"allowed": False, "reason": "missing_or_invalid_tool_name"}
+        raw_args = req.get("args", {})
+        if not isinstance(raw_args, dict):
+            return {"allowed": False, "reason": "args_must_be_object"}
+
+        raw_epoch = req.get("compaction_epoch", 0)
+        if isinstance(raw_epoch, bool) or not isinstance(raw_epoch, int) or raw_epoch < 0:
+            return {"allowed": False, "reason": "invalid_compaction_epoch"}
+
+        lineage: Optional[List[CapabilityBundle]] = None
+        if "capability_lineage" in req and req["capability_lineage"] is not None:
+            raw_lineage = req["capability_lineage"]
+            if not isinstance(raw_lineage, list):
+                return {"allowed": False, "reason": "invalid_capability_lineage_payload"}
+            try:
+                lineage = [CapabilityBundle.from_dict(item) for item in raw_lineage]
+            except (KeyError, TypeError, ValueError):
+                return {"allowed": False, "reason": "invalid_capability_lineage_payload"}
+
+        ciso_token = req.get("ciso_approval_token")
+        if ciso_token is not None and not isinstance(ciso_token, str):
+            return {"allowed": False, "reason": "invalid_ciso_approval_token"}
+        ciso_tokens = req.get("ciso_approval_tokens")
+        if ciso_tokens is not None:
+            if not isinstance(ciso_tokens, list) or not all(isinstance(t, str) for t in ciso_tokens):
+                return {"allowed": False, "reason": "invalid_ciso_approval_tokens"}
+
+        decision = self.gate.evaluate(
+            tool_name=tool_name,
+            args=raw_args,
+            compaction_epoch=raw_epoch,
+            capability_lineage=lineage,
+            ciso_approval_token=ciso_token,
+            ciso_console=self.ciso_console,
+            ciso_approval_tokens=ciso_tokens,
+        )
+        if decision.allowed:
+            lease = DispatchLease.mint(
+                lease_secret=self._lease_secret,
+                tool_name=tool_name,
+                args_sha256=decision.args_sha256,
+                policy_hash=decision.policy_hash,
+                ttl_seconds=self.lease_ttl_seconds,
+            )
+            return {"allowed": True, "reason": decision.reason, "lease": lease.to_dict()}
+        return {
+            "allowed": False,
+            "reason": decision.reason,
+            "policy_hash": decision.policy_hash,
+            "requires_ciso_quorum": decision.requires_ciso_quorum,
+        }
 
 
 class SidecarClient:
@@ -177,10 +241,41 @@ class SidecarClient:
     def __init__(self, socket_path: Path | str) -> None:
         self.socket_path = Path(socket_path)
 
-    async def request_lease(self, tool_name: str, args: Dict[str, Any], compaction_epoch: int = 0) -> Dict[str, Any]:
-        reader, writer = await asyncio.open_unix_connection(str(self.socket_path))
+    async def health(self) -> Dict[str, Any]:
+        reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=_MAX_WIRE_LINE_BYTES)
         try:
-            payload = {"action": "authorize", "tool_name": tool_name, "args": args, "compaction_epoch": compaction_epoch}
+            writer.write(canonical_json({"action": "health"}) + b"\n")
+            await writer.drain()
+            line = await asyncio.wait_for(reader.readline(), timeout=5.0)
+            return json.loads(line.decode("utf-8"))
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async def request_lease(
+        self,
+        tool_name: str,
+        args: Dict[str, Any],
+        compaction_epoch: int = 0,
+        *,
+        capability_lineage: Optional[List[CapabilityBundle]] = None,
+        ciso_approval_token: Optional[str] = None,
+        ciso_approval_tokens: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        reader, writer = await asyncio.open_unix_connection(str(self.socket_path), limit=_MAX_WIRE_LINE_BYTES)
+        try:
+            payload: Dict[str, Any] = {
+                "action": "authorize",
+                "tool_name": tool_name,
+                "args": args,
+                "compaction_epoch": compaction_epoch,
+            }
+            if capability_lineage is not None:
+                payload["capability_lineage"] = [cap.to_dict() for cap in capability_lineage]
+            if ciso_approval_token is not None:
+                payload["ciso_approval_token"] = ciso_approval_token
+            if ciso_approval_tokens is not None:
+                payload["ciso_approval_tokens"] = list(ciso_approval_tokens)
             writer.write(canonical_json(payload) + b"\n")
             await writer.drain()
             line = await asyncio.wait_for(reader.readline(), timeout=5.0)
@@ -192,6 +287,7 @@ class SidecarClient:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="TrajectoryGate CompactionGuard Unix-Socket Policy Sidecar")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--socket", default="/tmp/compaction_guard_policy.sock", help="Path to policy.sock")
     parser.add_argument("--ledger", default="/tmp/compaction_guard_audit.jsonl", help="Path to hash-chained ledger")
     parser.add_argument("--check-config", action="store_true", help="Validate configuration and exit")
@@ -204,6 +300,25 @@ def main(argv: Optional[list[str]] = None) -> int:
         max_tier=2,
         max_amount_usd=250.0,
     )
+    if args.check_config:
+        print(
+            json.dumps({
+                "status": "ready",
+                "version": __version__,
+                "policy_hash": policy.policy_hash(),
+                "socket": args.socket,
+            })
+        )
+        return 0
+
+    raw_secret = os.environ.get("CG_LEASE_SECRET", "")
+    if raw_secret:
+        lease_secret = raw_secret.encode("utf-8")
+        if len(lease_secret) < 32:
+            raise SystemExit("CG_LEASE_SECRET must be at least 32 bytes when configured")
+    else:
+        lease_secret = secrets.token_bytes(32)
+
     ledger = HashChainedAuditLog(args.ledger)
     gate = SignedPolicyGate(
         policy=policy,
@@ -211,18 +326,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         audit_log=ledger,
         tracer=TelemetryTracer(),
     )
-    if args.check_config:
-        print(json.dumps({"status": "ready", "policy_hash": policy.policy_hash(), "socket": args.socket}))
-        return 0
-
-    lease_secret = os.environ.get("CG_LEASE_SECRET", secrets.token_hex(32)).encode("utf-8")
     daemon = CompactionSidecarDaemon(args.socket, gate=gate, lease_secret=lease_secret)
 
     async def _serve() -> None:
+        stop_event = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop_event.set)
+            except NotImplementedError:
+                pass
         await daemon.start()
         try:
-            while True:
-                await asyncio.sleep(3600)
+            await stop_event.wait()
         finally:
             await daemon.stop()
 
