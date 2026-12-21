@@ -1,5 +1,5 @@
 """
-trajectory_gap (v0.8.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
+trajectory_gap (v0.9.0): Open-Core Enterprise Agentic AI Security Reference Engine (TrajectoryGate).
 
 Companion library & CLI for:
 "The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security"
@@ -25,6 +25,12 @@ from trajectory_gap.airlock import (
 from trajectory_gap.audit_ledger import (
     AuditLedgerEvent,
     SQLiteAuditLedger,
+)
+from trajectory_gap.bom_exporter import (
+    build_cyclonedx_mcp_bom,
+    sign_cyclonedx_bom_dsse,
+    verify_cyclonedx_bom_dsse,
+    write_cyclonedx_bom,
 )
 from trajectory_gap.commit_ladder import (
     AgentPlane,
@@ -217,6 +223,7 @@ __all__ = [
     "WebhookDispatchResult",
     "audit_tool_descriptor",
     "build_72h_ir_checklist",
+    "build_cyclonedx_mcp_bom",
     "build_generic_webhook_payload",
     "build_mcp_lock",
     "build_mcp_lock_sarif",
@@ -248,13 +255,16 @@ __all__ = [
     "p256_public_key_from_private",
     "p256_verify",
     "sanitize_untrusted_scalar",
+    "sign_cyclonedx_bom_dsse",
     "sign_mcp_lock_attestation",
     "sign_webhook_payload",
+    "verify_cyclonedx_bom_dsse",
     "verify_mcp_lock",
     "verify_mcp_lock_attestation",
     "verify_webhook_signature",
     "wilson_confidence_interval",
+    "write_cyclonedx_bom",
     "write_mcp_lock_sarif",
 ]
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"

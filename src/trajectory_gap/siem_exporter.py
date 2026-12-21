@@ -73,7 +73,7 @@ def format_event_cef(event: AuditLedgerEvent) -> str:
             "CEF:0",
             "TrajectoryGate",
             "trajectory-gap",
-            "0.8.0",
+            "0.9.0",
             _cef_escape_header(event.event_type),
             _cef_escape_header(event.event_type),
             str(sev_num),
@@ -174,12 +174,12 @@ def build_otlp_trace_payload(
                 "resource": {
                     "attributes": [
                         {"key": "service.name", "value": {"stringValue": service_name}},
-                        {"key": "service.version", "value": {"stringValue": "0.8.0"}},
+                        {"key": "service.version", "value": {"stringValue": "0.9.0"}},
                     ]
                 },
                 "scopeSpans": [
                     {
-                        "scope": {"name": "trajectory_gap.siem_exporter", "version": "0.8.0"},
+                        "scope": {"name": "trajectory_gap.siem_exporter", "version": "0.9.0"},
                         "spans": spans,
                     }
                 ],

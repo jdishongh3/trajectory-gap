@@ -209,7 +209,7 @@ class TestAuditLedgerFido2AndSiem(unittest.TestCase):
 
                 # Export SIEM CEF, JSONL, and OpenTelemetry OTLP spans
                 cef_text = export_events_cef(events)
-                self.assertIn("CEF:0|TrajectoryGate|trajectory-gap|0.8.0|", cef_text)
+                self.assertIn("CEF:0|TrajectoryGate|trajectory-gap|0.9.0|", cef_text)
                 self.assertIn("REPLAY_BLOCKED", cef_text)
 
                 jsonl_lines = [
@@ -265,7 +265,7 @@ class TestAuditLedgerFido2AndSiem(unittest.TestCase):
 
             hdrs = {"X-CSRF-Token": srv.operator_token}
             for fmt, needle in (
-                ("cef", "CEF:0|TrajectoryGate|trajectory-gap|0.8.0|"),
+                ("cef", "CEF:0|TrajectoryGate|trajectory-gap|0.9.0|"),
                 ("jsonl", "trajectorygate.audit.v1"),
                 ("otlp", "resourceSpans"),
             ):

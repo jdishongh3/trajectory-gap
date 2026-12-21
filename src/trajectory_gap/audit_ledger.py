@@ -122,6 +122,13 @@ class SQLiteAuditLedger:
                     used_at_utc TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS rbac_keys (
+                    key_id TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL,
+                    record_json TEXT NOT NULL,
+                    revoked INTEGER NOT NULL DEFAULT 0
+                );
+
                 CREATE TABLE IF NOT EXISTS audit_events (
                     seq INTEGER PRIMARY KEY AUTOINCREMENT,
                     timestamp_utc TEXT NOT NULL,
@@ -243,6 +250,34 @@ class SQLiteAuditLedger:
         with self._lock:
             rows = self._conn.execute("SELECT challenge_b64url FROM used_challenges").fetchall()
             return {str(r["challenge_b64url"]) for r in rows}
+
+    # ---- Multi-Tenant RBAC API Keys Persistence ----
+
+    def insert_rbac_key(self, key_id: str, tenant_id: str, record_json: str, revoked: bool = False) -> None:
+        with self._lock:
+            try:
+                self._conn.execute(
+                    "INSERT INTO rbac_keys(key_id, tenant_id, record_json, revoked) VALUES (?, ?, ?, ?)",
+                    (key_id, tenant_id, record_json, 1 if revoked else 0),
+                )
+                self._conn.commit()
+            except sqlite3.IntegrityError as exc:
+                raise FileExistsError(f"Duplicate RBAC key_id already persisted: {key_id}") from exc
+
+    def update_rbac_key(self, key_id: str, record_json: str, revoked: bool) -> None:
+        with self._lock:
+            self._conn.execute(
+                "UPDATE rbac_keys SET record_json = ?, revoked = ? WHERE key_id = ?",
+                (record_json, 1 if revoked else 0, key_id),
+            )
+            self._conn.commit()
+
+    def load_all_rbac_keys(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT record_json FROM rbac_keys ORDER BY rowid ASC"
+            ).fetchall()
+            return [str(r["record_json"]) for r in rows]
 
     # ---- Append-Only Hash-Chained Audit Events ----
 

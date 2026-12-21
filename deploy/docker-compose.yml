@@ -1,0 +1,32 @@
+services:
+  trajectorygate-relay:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: trajectorygate:0.9.0
+    container_name: trajectorygate-relay
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+    environment:
+      TRAJECTORYGATE_SIGNING_KEY: "${TRAJECTORYGATE_SIGNING_KEY:?Set TRAJECTORYGATE_SIGNING_KEY in .env}"
+      TRAJECTORYGATE_WEBHOOK_SECRET: "${TRAJECTORYGATE_WEBHOOK_SECRET:-}"
+      SLACK_WEBHOOK_URL: "${SLACK_WEBHOOK_URL:-}"
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - trajectorygate_data:/data
+      - ../examples/enterprise_policy.json:/config/enterprise_policy.json:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/healthz', timeout=2).read()"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  trajectorygate_data:

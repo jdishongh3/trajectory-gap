@@ -17,7 +17,9 @@ import json
 import re
 import secrets
 import threading
+import time
 import urllib.request
+from collections import Counter
 from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -924,6 +926,7 @@ def create_relay_http_server(
     """Create a hardened stdlib `RelayHTTPServer` serving `/console`, `/api/v1/proposals`, and optional multi-tenant RBAC."""
     token = operator_token or secrets.token_urlsafe(32)
     allowed_hostnames = {"127.0.0.1", "localhost", "[::1]", host.lower()}
+    started_monotonic = time.monotonic()
 
     class RelayHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:  # quiet test/demo logs
@@ -1050,11 +1053,75 @@ def create_relay_http_server(
                 data["approval_token"] = "<redacted>"
             return data
 
+        def _render_prometheus_metrics(self) -> bytes:
+            proposals = store.list_all()
+            status_counts = Counter(r.status for r in proposals)
+            events = store.ledger.list_events(limit=100_000)
+            event_counts = Counter(ev.event_type for ev in events)
+            passkeys_count = len(store.passkey_registry.list_credentials())
+            active_rbac = (
+                sum(1 for p in rbac_registry.list_principals() if not p.revoked)
+                if rbac_registry is not None
+                else 0
+            )
+            uptime_sec = round(max(0.0, time.monotonic() - started_monotonic), 3)
+            lines = [
+                "# HELP trajectorygate_relay_uptime_seconds Seconds since the Commit Relay started.",
+                "# TYPE trajectorygate_relay_uptime_seconds gauge",
+                f"trajectorygate_relay_uptime_seconds {uptime_sec}",
+                "# HELP trajectorygate_relay_passkeys_enrolled Number of enrolled WebAuthn NIST P-256 Passkeys.",
+                "# TYPE trajectorygate_relay_passkeys_enrolled gauge",
+                f"trajectorygate_relay_passkeys_enrolled {passkeys_count}",
+                "# HELP trajectorygate_relay_rbac_keys_active Number of active non-revoked multi-tenant RBAC API keys.",
+                "# TYPE trajectorygate_relay_rbac_keys_active gauge",
+                f"trajectorygate_relay_rbac_keys_active {active_rbac}",
+                "# HELP trajectorygate_relay_proposals_total Total Commit Relay proposals grouped by status.",
+                "# TYPE trajectorygate_relay_proposals_total gauge",
+            ]
+            for st in ("PENDING", "PENDING_QUORUM", "APPROVED", "REJECTED", "EXECUTED"):
+                lines.append(f'trajectorygate_relay_proposals_total{{status="{st}"}} {status_counts.get(st, 0)}')
+            lines.extend(
+                [
+                    "# HELP trajectorygate_relay_audit_events_total Total hash-chained audit ledger events grouped by event_type.",
+                    "# TYPE trajectorygate_relay_audit_events_total counter",
+                ]
+            )
+            for ev_type, cnt in sorted(event_counts.items()):
+                safe_type = ev_type.replace("\\", "\\\\").replace('"', '\\"')
+                lines.append(f'trajectorygate_relay_audit_events_total{{event_type="{safe_type}"}} {cnt}')
+            return ("\n".join(lines) + "\n").encode("utf-8")
+
         def do_GET(self) -> None:  # noqa: N802
+            parsed = urlparse(self.path)
+            if parsed.path in ("/healthz", "/readyz"):
+                self._send_json(
+                    HTTPStatus.OK,
+                    {
+                        "status": "ok",
+                        "service": "trajectorygate-commit-relay",
+                        "version": "0.9.0",
+                        "rbac_enabled": rbac_registry is not None,
+                        "passkeys_enrolled": len(store.passkey_registry.list_credentials()),
+                        "uptime_seconds": round(max(0.0, time.monotonic() - started_monotonic), 3),
+                    },
+                )
+                return
+
+            if parsed.path == "/metrics":
+                if host not in ("0.0.0.0", "::") and not self._check_host_and_origin(is_mutation=False):
+                    return
+                raw_metrics = self._render_prometheus_metrics()
+                self.send_response(HTTPStatus.OK)
+                self._write_common_headers()
+                self.send_header("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw_metrics)))
+                self.end_headers()
+                self.wfile.write(raw_metrics)
+                return
+
             if not self._check_host_and_origin(is_mutation=False):
                 return
 
-            parsed = urlparse(self.path)
             if parsed.path in ("/", "/console"):
                 nonce = secrets.token_urlsafe(16)
                 page = render_console_html(

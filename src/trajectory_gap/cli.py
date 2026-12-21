@@ -1,12 +1,16 @@
 """
-TrajectoryGate (`trajectory-gap` v0.8.0) Developer CLI.
+TrajectoryGate (`trajectory-gap` v0.9.0) Developer CLI.
 
 Commands:
   trajectory-gap demo           — Run end-to-end verification of Airlock, MCP Pinning, Commit Ladder & TCR@N
   trajectory-gap lock           — Generate a cryptographic SHA-256 `mcp.lock` file from `mcp.json`
-  trajectory-gap keygen         — Generate a NIST P-256 (`ES256`) PEM signing keypair for `mcp.lock` attestations
+  trajectory-gap keygen         — Generate a NIST P-256 (`ES256`) PEM signing keypair for `mcp.lock`/BOM attestations
   trajectory-gap attest         — Sign `mcp.lock` into an in-toto / SLSA v1.0 DSSE provenance attestation
+  trajectory-gap bom            — Emit CycloneDX 1.6 AI-BOM / MCP-BOM / CBOM (+ optional P-256 DSSE signature)
   trajectory-gap verify         — Verify `mcp.json` against `mcp.lock` (`--sarif-out`, `--attestation`, `--public-key`)
+  trajectory-gap key-issue      — Issue a persisted multi-tenant RBAC Bearer API key (`tgk_*`) in SQLite WAL
+  trajectory-gap key-list       — List persisted RBAC API key metadata (never prints raw secrets)
+  trajectory-gap key-revoke     — Revoke a persisted RBAC API key by `key_id` in SQLite WAL
   trajectory-gap inspect        — Run a live JSON-RPC 2.0 `tools/list` handshake & audit a stdio MCP server
   trajectory-gap inspect-remote — Run a live Streamable-HTTP/SSE `tools/list` handshake & audit a remote MCP server
   trajectory-gap proxy          — Run the inline stdio MCP security proxy (blocks rug pulls & gates TIER_3 calls)
@@ -29,6 +33,11 @@ from pathlib import Path
 
 from trajectory_gap.airlock import SanitizedPermitSignal, TwoRoomAirlock
 from trajectory_gap.audit_ledger import SQLiteAuditLedger
+from trajectory_gap.bom_exporter import (
+    build_cyclonedx_mcp_bom,
+    sign_cyclonedx_bom_dsse,
+    write_cyclonedx_bom,
+)
 from trajectory_gap.commit_ladder import (
     AgentPlane,
     CommitLadderGate,
@@ -60,6 +69,7 @@ from trajectory_gap.siem_exporter import (
     export_events_jsonl,
 )
 from trajectory_gap.tcr_harness import TrajectoryStep, TrajectoryTrial, evaluate_tcr_at_n
+from trajectory_gap.tenant_rbac import TenantRBACRegistry
 from trajectory_gap.webhook_dispatcher import OutOfBandWebhookDispatcher
 
 
@@ -168,7 +178,7 @@ def run_demo() -> dict[str, object]:
     hardened_report = evaluate_tcr_at_n(hardened_trials, horizon_n=8)
 
     return {
-        "version": "0.8.0",
+        "version": "0.9.0",
         "repository": "https://github.com/jdishongh3/trajectory-gap",
         "airlock_demo": {
             "passed": clean_signal.passed,
@@ -297,6 +307,34 @@ def main() -> None:
     p_att.add_argument("--git-commit", default=None, help="Optional git commit SHA")
     p_att.add_argument("--output", default="mcp.lock.att.json", help="Output DSSE attestation JSON path")
 
+    p_bom = sub.add_parser(
+        "bom",
+        help="Generate CycloneDX 1.6 AI-BOM / MCP-BOM / CBOM JSON (+ optional P-256 DSSE signature).",
+    )
+    p_bom.add_argument("--lockfile", default="mcp.lock", help="Path to mcp.lock file")
+    p_bom.add_argument("--policy", default=None, help="Optional Policy-as-Code JSON bundle to include")
+    p_bom.add_argument("--app-name", default="enterprise-ai-agent", help="Application name in BOM metadata")
+    p_bom.add_argument("--app-version", default="1.0.0", help="Application version in BOM metadata")
+    p_bom.add_argument("--output", default="mcp.cdx.json", help="Output CycloneDX 1.6 JSON path")
+    p_bom.add_argument("--sign-key", default=None, help="Optional NIST P-256 private key PEM to DSSE-sign BOM")
+    p_bom.add_argument("--signer", default="compliance@enterprise", help="Signer ID for BOM DSSE envelope")
+    p_bom.add_argument("--sig-out", default=None, help="Output path for BOM DSSE signature JSON")
+
+    p_ki = sub.add_parser("key-issue", help="Issue a persistent multi-tenant RBAC Bearer API key in SQLite WAL.")
+    p_ki.add_argument("--db", required=True, help="Path to SQLite WAL audit/state database")
+    p_ki.add_argument("--tenant", required=True, help="Tenant identifier (e.g., treasury-prod)")
+    p_ki.add_argument("--actor", required=True, help="Actor/service name (e.g., ap-agent-01)")
+    p_ki.add_argument("--scopes", required=True, help="Comma-separated RBAC scopes")
+    p_ki.add_argument("--roles", default="", help="Optional comma-separated approver roles")
+
+    p_kl = sub.add_parser("key-list", help="List persisted RBAC API keys (metadata only, never secrets).")
+    p_kl.add_argument("--db", required=True, help="Path to SQLite WAL audit/state database")
+    p_kl.add_argument("--tenant", default=None, help="Optional tenant filter")
+
+    p_kr = sub.add_parser("key-revoke", help="Revoke a persisted RBAC API key by key_id.")
+    p_kr.add_argument("--db", required=True, help="Path to SQLite WAL audit/state database")
+    p_kr.add_argument("--key-id", required=True, help="RBAC key_id (e.g., k_...)")
+
     p_ver = sub.add_parser("verify", help="Verify mcp.json against committed mcp.lock in CI.")
     p_ver.add_argument("--config", default="mcp.json", help="Path to live mcp.json config file")
     p_ver.add_argument("--lockfile", default="mcp.lock", help="Path to committed mcp.lock file")
@@ -354,6 +392,11 @@ def main() -> None:
         "--console-url",
         default=None,
         help="Public console base URL included in outbound webhook deep-links",
+    )
+    p_rel.add_argument(
+        "--rbac",
+        action="store_true",
+        help="Enable persistent SQLite WAL multi-tenant Bearer RBAC enforcement on /api/v1/*",
     )
 
     p_peval = sub.add_parser(
@@ -517,6 +560,90 @@ def main() -> None:
         )
         return
 
+    if args.command == "bom":
+        lock_doc = MCPLockDocument.model_validate_json(
+            Path(args.lockfile).read_text(encoding="utf-8")
+        )
+        pol = PolicyEngine.from_json_file(args.policy) if args.policy else None
+        bom_doc = build_cyclonedx_mcp_bom(
+            lock_doc,
+            policy_engine=pol,
+            application_name=args.app_name,
+            application_version=args.app_version,
+        )
+        out_p = write_cyclonedx_bom(bom_doc, args.output)
+        summary: dict[str, object] = {
+            "status": "generated",
+            "bom_format": "CycloneDX 1.6",
+            "output": str(out_p),
+            "components": len(bom_doc["components"]),
+            "overall_sha256": lock_doc.overall_sha256,
+        }
+        if args.sign_key:
+            priv_pem = Path(args.sign_key).read_text(encoding="utf-8")
+            dsse = sign_cyclonedx_bom_dsse(bom_doc, priv_pem, signer_id=args.signer)
+            sig_path = Path(args.sig_out or f"{args.output}.dsse.json")
+            sig_path.parent.mkdir(parents=True, exist_ok=True)
+            sig_path.write_text(json.dumps(dsse, indent=2) + "\n", encoding="utf-8")
+            summary["dsse_signature"] = str(sig_path)
+            summary["bom_sha256"] = dsse["bom_sha256"]
+        print(json.dumps(summary, indent=2))
+        return
+
+    if args.command == "key-issue":
+        env_secret = os.environ.get("TRAJECTORYGATE_SIGNING_KEY")
+        ledger = SQLiteAuditLedger(
+            args.db, signing_key=env_secret.encode("utf-8") if env_secret else None
+        )
+        try:
+            rbac = TenantRBACRegistry(ledger=ledger)
+            scopes = [s.strip() for s in args.scopes.split(",") if s.strip()]
+            roles = [r.strip() for r in args.roles.split(",") if r.strip()]
+            principal, raw_key = rbac.issue_api_key(
+                tenant_id=args.tenant,
+                actor_name=args.actor,
+                scopes=scopes,
+                roles=roles,
+            )
+        finally:
+            ledger.close()
+        print(
+            json.dumps(
+                {
+                    "status": "issued",
+                    "api_key": raw_key,
+                    "principal": principal.model_dump(),
+                },
+                indent=2,
+            )
+        )
+        return
+
+    if args.command == "key-list":
+        ledger = SQLiteAuditLedger(args.db)
+        try:
+            rbac = TenantRBACRegistry(ledger=ledger)
+            principals = [p.model_dump() for p in rbac.list_principals(tenant_id=args.tenant)]
+        finally:
+            ledger.close()
+        print(json.dumps({"keys": principals}, indent=2))
+        return
+
+    if args.command == "key-revoke":
+        env_secret = os.environ.get("TRAJECTORYGATE_SIGNING_KEY")
+        ledger = SQLiteAuditLedger(
+            args.db, signing_key=env_secret.encode("utf-8") if env_secret else None
+        )
+        try:
+            rbac = TenantRBACRegistry(ledger=ledger)
+            revoked = rbac.revoke_key(args.key_id)
+        finally:
+            ledger.close()
+        print(json.dumps({"key_id": args.key_id, "revoked": revoked}, indent=2))
+        if not revoked:
+            sys.exit(1)
+        return
+
     if args.command == "verify":
         raw_text = Path(args.config).read_text(encoding="utf-8")
         raw_cfg = json.loads(raw_text)
@@ -590,8 +717,14 @@ def main() -> None:
             policy_engine=pol_engine,
             storage_path=args.db,
         )
-        srv = create_relay_http_server(store, host=args.host, port=args.port)
-        print(f"TrajectoryGate Commit Authority Console listening on http://{args.host}:{args.port}/console")
+        rbac_reg = TenantRBACRegistry(ledger=store.ledger) if args.rbac else None
+        srv = create_relay_http_server(
+            store, host=args.host, port=args.port, rbac_registry=rbac_reg
+        )
+        print(
+            f"TrajectoryGate Commit Authority Console listening on http://{args.host}:{args.port}/console "
+            f"(healthz: /healthz, metrics: /metrics, rbac={'on' if args.rbac else 'off'})"
+        )
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

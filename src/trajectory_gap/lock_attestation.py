@@ -271,7 +271,7 @@ def sign_mcp_lock_attestation(
             "runDetails": {
                 "builder": {
                     "id": "https://github.com/jdishongh3/trajectory-gap",
-                    "version": {"trajectory-gap": "0.8.0"},
+                    "version": {"trajectory-gap": "0.9.0"},
                 },
                 "metadata": {
                     "invocationId": f"tg-attest-{secrets.token_hex(8)}",

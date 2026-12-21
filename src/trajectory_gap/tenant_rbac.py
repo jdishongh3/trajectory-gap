@@ -20,8 +20,12 @@ import re
 import secrets
 import threading
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict
+
+if TYPE_CHECKING:
+    from trajectory_gap.audit_ledger import SQLiteAuditLedger
 
 _TENANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{2,64}$")
 
@@ -79,11 +83,16 @@ def extract_bearer_token(auth_header: str | None) -> str | None:
 
 
 class TenantRBACRegistry:
-    """Thread-safe in-memory multi-tenant API key and RBAC policy registry."""
+    """Thread-safe multi-tenant API key & RBAC registry with optional SQLite WAL persistence."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, ledger: SQLiteAuditLedger | None = None) -> None:
         self._lock = threading.Lock()
+        self._ledger = ledger
         self._principals: dict[str, TenantPrincipal] = {}
+        if self._ledger is not None:
+            for raw_json in self._ledger.load_all_rbac_keys():
+                rec = TenantPrincipal.model_validate_json(raw_json)
+                self._principals[rec.key_id] = rec
 
     def issue_api_key(
         self,
@@ -122,16 +131,45 @@ class TenantRBACRegistry:
             revoked=False,
         )
         with self._lock:
+            if self._ledger is not None:
+                self._ledger.insert_rbac_key(
+                    principal.key_id,
+                    principal.tenant_id,
+                    principal.model_dump_json(),
+                    revoked=False,
+                )
+                self._ledger.append_event(
+                    event_type="API_KEY_ISSUED",
+                    severity="INFO",
+                    actor=principal.actor_name,
+                    detail=f"Issued RBAC API key {principal.key_id} for tenant '{principal.tenant_id}'",
+                    metadata={
+                        "tenant_id": principal.tenant_id,
+                        "key_id": principal.key_id,
+                        "scopes": list(principal.scopes),
+                        "roles": list(principal.roles),
+                    },
+                )
             self._principals[key_id] = principal
         return principal, raw_key
 
     def revoke_key(self, key_id: str) -> bool:
-        """Immediately revoke an issued API key by `key_id`."""
+        """Immediately revoke an issued API key by `key_id` (persisted if SQLite WAL attached)."""
         with self._lock:
             existing = self._principals.get(key_id)
             if existing is None:
                 return False
-            self._principals[key_id] = existing.model_copy(update={"revoked": True})
+            updated = existing.model_copy(update={"revoked": True})
+            if self._ledger is not None:
+                self._ledger.update_rbac_key(key_id, updated.model_dump_json(), revoked=True)
+                self._ledger.append_event(
+                    event_type="API_KEY_REVOKED",
+                    severity="HIGH",
+                    actor=updated.actor_name,
+                    detail=f"Revoked RBAC API key {key_id} for tenant '{updated.tenant_id}'",
+                    metadata={"tenant_id": updated.tenant_id, "key_id": key_id},
+                )
+            self._principals[key_id] = updated
             return True
 
     def list_principals(self, *, tenant_id: str | None = None) -> list[TenantPrincipal]:

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trajectory-gap"
-version = "0.8.0"
-description = "TrajectoryGate Open-Core Reference Engine: Sync/Async Agent SDK, P-256 SLSA v1.0 Attested mcp.lock + SARIF 2.1.0, Multi-Tenant RBAC, Policy-as-Code, k-of-n Passkey Quorum & Signed Webhooks."
+version = "0.9.0"
+description = "TrajectoryGate Open-Core Reference Engine: Sync/Async SDK, P-256 SLSA v1.0 Attested mcp.lock, CycloneDX 1.6 AI-BOM, Persistent Multi-Tenant RBAC, SARIF 2.1.0, Passkey Quorum & K8s/Prometheus."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

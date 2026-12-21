@@ -1,0 +1,58 @@
+{
+  "title": "TrajectoryGate Enterprise AI Control Plane (v0.9.0)",
+  "uid": "trajectorygate-control-plane-v090",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "tags": ["trajectorygate", "ai-security", "mcp", "commit-relay"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Relay Uptime (s)",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "trajectorygate_relay_uptime_seconds", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Enrolled P-256 Passkeys",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "trajectorygate_relay_passkeys_enrolled", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Active Multi-Tenant RBAC Keys",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "trajectorygate_relay_rbac_keys_active", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Pending Quorum Proposals",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "trajectorygate_relay_proposals_total{status=~\"PENDING|PENDING_QUORUM\"}", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Commit Relay Proposals by Status",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [{ "expr": "trajectorygate_relay_proposals_total", "legendFormat": "{{status}}", "refId": "A" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Security Blocks & Audit Ledger Events (TOCTOU, SoD, Policy Deny, RBAC)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        {
+          "expr": "trajectorygate_relay_audit_events_total{event_type=~\"TOCTOU_BLOCKED|REPLAY_BLOCKED|SOD_VIOLATION_BLOCKED|POLICY_DENIED|RBAC_ACCESS_DENIED|CROSS_TENANT_BLOCKED|PASSKEY_FAILED\"}",
+          "legendFormat": "{{event_type}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}
