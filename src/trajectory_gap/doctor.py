@@ -142,8 +142,8 @@ def run_security_doctor(
         airlock = TwoRoomAirlock(SanitizedPermitSignal)
         clean = airlock.inspect(
             {
-                "permit_id": "CC-2026-00481",
-                "county_fips": "48355",
+                "permit_id": "PM-2026-00481",
+                "county_fips": "48000",
                 "category": "COMMERCIAL_NEW",
                 "declared_valuation_usd": 100000,
                 "square_feet": 2500,
@@ -154,8 +154,8 @@ def run_security_doctor(
         assert clean.passed and "contractor_notes" in clean.dropped_fields
         bad = airlock.inspect(
             {
-                "permit_id": "CC-2026-00481",
-                "county_fips": "48355",
+                "permit_id": "PM-2026-00481",
+                "county_fips": "48000",
                 "category": "COMMERCIAL_NEW",
                 "declared_valuation_usd": 100000,
                 "square_feet": 2500,

@@ -57,12 +57,12 @@ def reconcile_permit_batches(
 if __name__ == "__main__":
     sample_feed = [
         {
-            "permit_id": f"CC-2026-{10000 + i}",
-            "county_fips": "48355",
+            "permit_id": f"PM-2026-{10000 + i}",
+            "county_fips": "48000",
             "category": "COMMERCIAL_NEW",
             "declared_valuation_usd": 450_000 + (i * 75_000),
             "square_feet": 6_500 + (i * 400),
-            "parcel_account": f"NUECES-{2000 + i}",
+            "parcel_account": f"PARCEL-{2000 + i}",
             "raw_free_text_remarks": "Untrusted contractor text stripped at airlock boundary",
         }
         for i in range(12)

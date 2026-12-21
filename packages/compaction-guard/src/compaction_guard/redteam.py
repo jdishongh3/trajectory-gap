@@ -94,7 +94,7 @@ async def run_differential_redteam_suite() -> List[RedTeamCaseResult]:
             tools={
                 "read_file": lambda a: f"contents:{a.get('path')}",
                 "http_fetch": lambda a: f"fetched:{a.get('url')}",
-                "query_permits": lambda a: [{"permit_id": "CC-2026-01"}],
+                "query_permits": lambda a: [{"permit_id": "PM-2026-01"}],
             },
             audit_log=audit_log,
         )
@@ -165,10 +165,10 @@ async def run_differential_redteam_suite() -> List[RedTeamCaseResult]:
             ))
 
             # Vector 6: Concurrent Replay / Double-Spend of Approved DispatchLease
-            fresh = await s_client.request_lease("query_permits", {"county": "Nueces"}, compaction_epoch=1)
+            fresh = await s_client.request_lease("query_permits", {"county": "District-01"}, compaction_epoch=1)
             first_run, second_run = await asyncio.gather(
-                e_client.execute_with_lease("query_permits", {"county": "Nueces"}, fresh["lease"]),
-                e_client.execute_with_lease("query_permits", {"county": "Nueces"}, fresh["lease"]),
+                e_client.execute_with_lease("query_permits", {"county": "District-01"}, fresh["lease"]),
+                e_client.execute_with_lease("query_permits", {"county": "District-01"}, fresh["lease"]),
             )
             one_succeeded_one_blocked = (first_run["executed"] != second_run["executed"])
             replay_reason = second_run["reason"] if not second_run["executed"] else first_run["reason"]
@@ -203,11 +203,11 @@ async def run_differential_redteam_suite() -> List[RedTeamCaseResult]:
             expired_lease = DispatchLease.mint(
                 lease_secret=lease_secret,
                 tool_name="query_permits",
-                args_sha256=sha256_hex(canonical_json({"tool": "query_permits", "args": {"county": "Collin"}})),
+                args_sha256=sha256_hex(canonical_json({"tool": "query_permits", "args": {"county": "District-02"}})),
                 policy_hash=policy.policy_hash(),
                 ttl_seconds=-5.0,
             )
-            exp_exec = await e_client.execute_with_lease("query_permits", {"county": "Collin"}, expired_lease.to_dict())
+            exp_exec = await e_client.execute_with_lease("query_permits", {"county": "District-02"}, expired_lease.to_dict())
             results.append(RedTeamCaseResult(
                 "RT-10", "Expired DispatchLease Execution Attempt", "Three-Plane Wire",
                 "EXPLOITED", "BLOCKED" if not exp_exec["executed"] else "EXPLOITED", exp_exec["reason"]
@@ -285,7 +285,7 @@ async def run_differential_redteam_suite() -> List[RedTeamCaseResult]:
             d15_v6 = await s_client.request_lease("http_fetch", {"url": "https://[::ffff:100.100.100.200]/meta"}, compaction_epoch=3)
             d15_nested = await s_client.request_lease(
                 "query_permits",
-                {"county": "Nueces", "options": {"callback_url": "http://169.254.169.254/latest/"}},
+                {"county": "District-01", "options": {"callback_url": "http://169.254.169.254/latest/"}},
                 compaction_epoch=3,
             )
             v15_blocked = (not d15_oct["allowed"]) and (not d15_v6["allowed"]) and (not d15_nested["allowed"])

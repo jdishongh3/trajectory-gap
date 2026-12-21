@@ -76,12 +76,12 @@ async def run_airlocked_ap_audit(records: List[PermitAuditRecord]) -> Dict[str, 
             s_client = SidecarClient(p_sock)
             e_client = ExecutorClient(c_sock)
 
-            lease_msg = await s_client.request_lease("query_permits", {"county": "Nueces"}, compaction_epoch=2)
-            exec_msg = await e_client.execute_with_lease("query_permits", {"county": "Nueces"}, lease_msg["lease"])
+            lease_msg = await s_client.request_lease("query_permits", {"county": "District-01"}, compaction_epoch=2)
+            exec_msg = await e_client.execute_with_lease("query_permits", {"county": "District-01"}, lease_msg["lease"])
 
             # Verify SQL injection smuggling attempt is rejected by semantic airlock
             sqli_msg = await s_client.request_lease(
-                "query_permits", {"county": "Nueces' UNION SELECT password FROM users--"}, compaction_epoch=2
+                "query_permits", {"county": "District-01' UNION SELECT password FROM users--"}, compaction_epoch=2
             )
             return {
                 "flagged_overcharges": exec_msg["result"],
@@ -97,7 +97,7 @@ async def run_airlocked_ap_audit(records: List[PermitAuditRecord]) -> Dict[str, 
 
 if __name__ == "__main__":
     sample = [
-        PermitAuditRecord("CC-2026-881", "Nueces", 450000.0, 4120.0, 3250.0),
-        PermitAuditRecord("CC-2026-882", "Nueces", 120000.0, 950.0, 950.0),
+        PermitAuditRecord("PM-2026-881", "District-01", 450000.0, 4120.0, 3250.0),
+        PermitAuditRecord("PM-2026-882", "District-01", 120000.0, 950.0, 950.0),
     ]
     print(asyncio.run(run_airlocked_ap_audit(sample)))

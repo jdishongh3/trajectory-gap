@@ -94,8 +94,8 @@ class TestDropInSDKAndAdapters(unittest.TestCase):
 
         # 3. Airlock strips unlisted hostile field & rejects covert Unicode tag smuggling
         clean_permit = get_permit_clean(
-            permit_id="CC-2026-00481",
-            county_fips="48355",
+            permit_id="PM-2026-00481",
+            county_fips="48000",
             category="COMMERCIAL_NEW",
             declared_valuation_usd=500000,
             square_feet=4000,
@@ -105,8 +105,8 @@ class TestDropInSDKAndAdapters(unittest.TestCase):
         self.assertNotIn("contractor_notes", clean_permit)
         with self.assertRaises(AirlockValidationError):
             get_permit_clean(
-                permit_id="CC-2026-00481",
-                county_fips="48355",
+                permit_id="PM-2026-00481",
+                county_fips="48000",
                 category="COMMERCIAL_NEW",
                 declared_valuation_usd=500000,
                 square_feet=4000,
