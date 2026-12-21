@@ -77,7 +77,7 @@ class TestForensicCLI(unittest.TestCase):
         report = json.loads(buf.getvalue())
         self.assertEqual(rc, 0)
         self.assertTrue(report["all_passed"])
-        self.assertEqual(report["version"], "1.0.0")
+        self.assertEqual(report["version"], "1.0.1")
         self.assertEqual(report["passed_count"], 16)
         self.assertEqual(report["total_count"], 16)
 
@@ -101,12 +101,12 @@ class TestForensicCLI(unittest.TestCase):
         buf_sc = io.StringIO()
         with redirect_stdout(buf_sc):
             self.assertEqual(sidecar_main(["--check-config"]), 0)
-        self.assertEqual(json.loads(buf_sc.getvalue())["version"], "1.0.0")
+        self.assertEqual(json.loads(buf_sc.getvalue())["version"], "1.0.1")
 
         buf_ex = io.StringIO()
         with redirect_stdout(buf_ex):
             self.assertEqual(executor_main(["--check-config"]), 0)
-        self.assertEqual(json.loads(buf_ex.getvalue())["version"], "1.0.0")
+        self.assertEqual(json.loads(buf_ex.getvalue())["version"], "1.0.1")
 
         # S3WormNotarizer rejects path-traversal checkpoint IDs
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -117,17 +117,17 @@ class TestForensicCLI(unittest.TestCase):
             with self.assertRaises(ValueError):
                 notarizer.notarize_checkpoint(lp, "../../escape")
 
-        # Milestone v1.0.0 GA packaging & PEP 561 parity
-        self.assertEqual(__version__, "1.0.0")
+        # Milestone v1.0.1 GA packaging & PEP 561 parity
+        self.assertEqual(__version__, "1.0.1")
         self.assertTrue((PKG_ROOT / "src" / "compaction_guard" / "py.typed").is_file())
         self.assertTrue((PKG_ROOT / "CHANGELOG.md").is_file())
         pyproject = (PKG_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "1.0.0"', pyproject)
+        self.assertIn('version = "1.0.1"', pyproject)
         self.assertIn('license = "Apache-2.0"', pyproject)
         self.assertIn("Development Status :: 5 - Production/Stable", pyproject)
         compose = (PKG_ROOT / "docker-compose.sidecar.yml").read_text(encoding="utf-8")
         self.assertIn("compaction-executor", compose)
-        self.assertIn("trajectorygate-compaction-guard:1.0.0", compose)
+        self.assertIn("trajectorygate-compaction-guard:1.0.1", compose)
 
 
 if __name__ == "__main__":

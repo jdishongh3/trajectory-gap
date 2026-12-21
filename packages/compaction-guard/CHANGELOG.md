@@ -5,7 +5,7 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased] — Enterprise Operations, Benchmark & Static Analysis Hardening
+## [1.0.1] — 2026-12-21 (Enterprise Operations, Benchmark & Static Analysis Release)
 
 ### Added
 - **Reusable Composite GitHub Action (`action.yml`):** Injection-safe composite action binding all inputs strictly via `env:` variables inside an isolated virtualenv, supporting `doctor`, `redteam`, `bench`, `verify`, and `pytest` modes with `passed` workflow output.

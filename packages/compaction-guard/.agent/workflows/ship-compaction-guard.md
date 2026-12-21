@@ -1,5 +1,5 @@
 ---
-description: Build, audit, verify 16-vector red-team suite & doctor, and publish TrajectoryGate CompactionGuard v1.0.0 GA to GitHub
+description: Build, audit, verify 16-vector red-team suite, bench & doctor, and publish TrajectoryGate CompactionGuard v1.0.1 GA to GitHub
 ---
 
 1. Create isolated Python virtual environment `.venv` and install `.[dev]`.

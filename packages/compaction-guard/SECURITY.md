@@ -1,6 +1,6 @@
 # Security Policy & Responsible Disclosure
 
-## Scope (`compaction-guard` v1.0.0 GA)
+## Scope (`compaction-guard` v1.0.1 GA)
 
 **TrajectoryGate CompactionGuard (`compaction-guard`)** ([https://github.com/jdishongh3/compaction-guard](https://github.com/jdishongh3/compaction-guard)) is the Apache-2.0 licensed three-plane cryptographic policy airlock, post-compaction constraint enforcement engine, monotonic sub-agent capability attenuation library, and AWS S3 Object-Lock WORM audit notarizer built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)).
 

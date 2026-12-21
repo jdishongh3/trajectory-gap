@@ -96,7 +96,11 @@
     .card h3 { margin:0 0 0.5rem; font-size:1rem; color:var(--accent); font-family:var(--mono); }
     .card p { margin:0; color:var(--muted); font-size:0.92rem; }
     code { font-family:var(--mono); font-size:0.83rem; background:rgba(56,189,248,0.1); color:#bae6fd; padding:0.08rem 0.32rem; border-radius:4px; }
-    pre { background:#06090f; border:1px solid var(--border); border-radius:10px; padding:1.15rem 1.25rem; overflow-x:auto; font-family:var(--mono); font-size:0.82rem; color:#cbd5e1; line-height:1.6; }
+    pre { background:#06090f; border:1px solid var(--border); border-radius:10px; padding:1.15rem 1.25rem; overflow-x:auto; font-family:var(--mono); font-size:0.82rem; color:#cbd5e1; line-height:1.6; scrollbar-width:thin; scrollbar-color:#23324d #06090f; }
+    pre::-webkit-scrollbar { height:8px; }
+    pre::-webkit-scrollbar-track { background:#06090f; border-radius:0 0 10px 10px; }
+    pre::-webkit-scrollbar-thumb { background:#23324d; border-radius:999px; }
+    pre::-webkit-scrollbar-thumb:hover { background:#38bdf8; }
     pre code { background:none; padding:0; color:inherit; }
     .partner-box { background:linear-gradient(135deg,#132238,#0f1626); border:1px solid rgba(16,185,129,0.48); border-radius:14px; padding:1.85rem; margin-top:2.25rem; }
     .partner-box .tag { font-family:var(--mono); font-size:0.76rem; color:#6ee7b7; text-transform:uppercase; letter-spacing:0.08em; }
@@ -146,8 +150,8 @@
 
     <div class="kpi-strip">
       <div class="kpi">
-        <div class="num" style="color:var(--emerald);">64 / 64</div>
-        <div class="lbl">CI Tests Green Across Python 3.10&ndash;3.12 (55 Core + 9 CompactionGuard)</div>
+        <div class="num" style="color:var(--emerald);">69 / 69</div>
+        <div class="lbl">CI Tests Green Across Python 3.10&ndash;3.12 (55 Core + 14 CompactionGuard + Hypothesis Fuzz)</div>
       </div>
       <div class="kpi">
         <div class="num" style="color:var(--accent);">12 + 16</div>
@@ -180,14 +184,20 @@ cd trajectory-gap
 python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
 
 # 1. Run all 12 built-in cryptographic &amp; adversarial self-audit controls
-./.venv/bin/trajectory-gap doctor --config examples/sample_mcp.json --lockfile examples/sample_mcp.lock --policy examples/enterprise_policy.json
+./.venv/bin/trajectory-gap doctor \
+  --config examples/sample_mcp.json \
+  --lockfile examples/sample_mcp.lock \
+  --policy examples/enterprise_policy.json
 
 # 2. Generate, sign (NIST P-256 SLSA v1.0 DSSE), export CycloneDX 1.6 AI-BOM &amp; verify mcp.lock
 ./.venv/bin/trajectory-gap lock --config examples/sample_mcp.json --output mcp.lock
 ./.venv/bin/trajectory-gap keygen --out-private sec.pem --out-public sec.pub.pem
-./.venv/bin/trajectory-gap attest --lockfile mcp.lock --private-key sec.pem --signer security@company.com --output mcp.lock.att.json
-./.venv/bin/trajectory-gap bom --lockfile mcp.lock --policy examples/enterprise_policy.json --output mcp.cdx.json --sign-key sec.pem
-./.venv/bin/trajectory-gap verify --config examples/sample_mcp.json --lockfile mcp.lock --attestation mcp.lock.att.json --public-key sec.pub.pem
+./.venv/bin/trajectory-gap attest --lockfile mcp.lock --private-key sec.pem \
+  --signer security@company.com --output mcp.lock.att.json
+./.venv/bin/trajectory-gap bom --lockfile mcp.lock --policy examples/enterprise_policy.json \
+  --output mcp.cdx.json --sign-key sec.pem
+./.venv/bin/trajectory-gap verify --config examples/sample_mcp.json --lockfile mcp.lock \
+  --attestation mcp.lock.att.json --public-key sec.pub.pem
 
 # 3. Run the automated Drop-In SDK + 2-of-2 Passkey Quorum + Rogue Wire TOCTOU demos
 ./.venv/bin/python examples/live_sdk_adapter_demo.py
@@ -223,13 +233,13 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
 
     <div class="grid-2">
       <article class="card card-emerald">
-        <h3>Companion Runtime: CompactionGuard (v1.0.0 GA)</h3>
+        <h3>Companion Runtime: CompactionGuard (v1.0.1 GA)</h3>
         <p>
           Apache-2.0 three-plane Unix-socket airlock (<code>policy.sock</code> / <code>control.sock</code>) defeating
-          <strong>post-compaction constraint amnesia</strong>, sub-agent privilege escalation via monotonic HMAC
-          <code>CapabilityBundle</code> chains, obfuscated SSRF, and TOCTOU replays — backed by a <strong>16/16</strong>
-          differential red-team matrix, <code>compaction-triage doctor</code>, seccomp-BPF container isolation, and
-          AWS S3 Object-Lock (<code>COMPLIANCE</code>) WORM Terraform vault.
+          <strong>post-compaction constraint amnesia</strong> with an <code>O(1)</code> incremental taint cache,
+          monotonic HMAC <code>CapabilityBundle</code> chains, torn-tail crash recovery, <strong>16/16</strong>
+          red-team vectors, <code>compaction-triage bench</code>, pinned GitHub Action (<code>@v1.0.1</code>),
+          <code>ruff</code> + <code>mypy --strict</code>, and AWS S3 Object-Lock WORM IR runbook.
           <a href="https://github.com/jdishongh3/compaction-guard">Explore CompactionGuard &rarr;</a>
         </p>
       </article>
@@ -238,8 +248,9 @@ python3 -m venv .venv &amp;&amp; ./.venv/bin/pip install -e .
         <p>
           Grounded in <em>The Trajectory Gap: Hostile Context, Agent Boundaries, and the New Doctrine of Enterprise AI Security</em>
           (ISBN <code>979-8-1541-3749-9</code>) by <strong>Jacob William Dishongh</strong>, alongside the open-source
-          24-Repository Sovereign Security Architecture spanning bare-metal x86-64 cryptography, Lean 4 kernel proofs,
-          post-quantum threshold MPC, and unified SIEM telemetry.
+          <strong>24-repo Sovereign Security Architecture</strong> (part of <strong>27</strong> public GitHub repos,
+          <strong>26/26 CI green</strong>, including CompactionGuard &amp; VeriEvolve) spanning bare-metal x86-64
+          cryptography, Lean 4 proofs, and post-quantum MPC.
           <a href="https://github.com/jdishongh3">Inspect @jdishongh3 architecture &rarr;</a>
         </p>
       </article>

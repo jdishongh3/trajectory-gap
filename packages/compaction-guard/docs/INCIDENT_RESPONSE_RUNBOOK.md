@@ -1,6 +1,6 @@
 # TrajectoryGate CompactionGuard — Incident Response & WORM Forensic Runbook
 
-This runbook defines operational triage, offline WORM audit verification, containment, crash recovery, and break-glass KMS procedures for **TrajectoryGate CompactionGuard (`compaction-guard` v1.0.0 GA)** deployments operating with three-plane Unix-socket isolation (`policy.sock` / `control.sock`), `HashChainedAuditLog`, and AWS S3 Object-Lock (`COMPLIANCE`) + KMS notarization (`deploy/terraform/worm_vault/`).
+This runbook defines operational triage, offline WORM audit verification, containment, crash recovery, and break-glass KMS procedures for **TrajectoryGate CompactionGuard (`compaction-guard` v1.0.1 GA)** deployments operating with three-plane Unix-socket isolation (`policy.sock` / `control.sock`), `HashChainedAuditLog`, and AWS S3 Object-Lock (`COMPLIANCE`) + KMS notarization (`deploy/terraform/worm_vault/`).
 
 > **Terminal Hygiene Rule:** Untrusted tool outputs, poisoned compaction drafts, and adversary-controlled arguments frequently contain ANSI `OSC-52` clipboard-exfiltration sequences (`\x1b]52;...`), CSI terminal escapes, Trojan-Source Unicode BiDi overrides (`U+202E`), or Unicode Tag smuggling codepoints (`U+E0000..U+E007F`). Always inspect ledgers through `compaction-triage` (which sanitizes all terminal text via `sanitize_terminal_text()`) or `jq`, never raw `cat` or `less -R`.
 

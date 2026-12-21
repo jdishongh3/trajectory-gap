@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "compaction-guard"
-version = "1.0.0"
-description = "TrajectoryGate CompactionGuard v1.0.0 GA: Three-plane cryptographic policy airlock, post-compaction constraint enforcement, 2-of-N CISO Quorum, and WORM S3 Object-Lock audit notarization for agentic AI."
+version = "1.0.1"
+description = "TrajectoryGate CompactionGuard v1.0.1 GA: Three-plane cryptographic policy airlock, O(1) incremental taint cache, 2-of-N CISO Quorum, torn-tail crash recovery, 50-cycle UDS benchmark, and WORM S3 Object-Lock audit notarization."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

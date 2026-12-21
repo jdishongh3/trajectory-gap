@@ -98,7 +98,7 @@ def main() -> int:
                 f"--{args.visibility}",
                 "--source=.",
                 "--remote=origin",
-                "--description", "TrajectoryGate CompactionGuard v1.0.0 GA: Three-plane cryptographic policy airlock, post-compaction constraint enforcement & WORM audit notarization for agentic AI",
+                "--description", "TrajectoryGate CompactionGuard v1.0.1 GA: Three-plane cryptographic policy airlock, O(1) taint cache, 2-of-N CISO Quorum, 50-cycle benchmark & WORM S3 Object-Lock notarization",
                 "--homepage", "https://jdishongh3.github.io/trajectory-gap/",
                 "--push",
             ],

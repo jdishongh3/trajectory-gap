@@ -284,7 +284,7 @@
         </p>
         <div class="pill-row">
           <span class="pill pill-green">MIT Production GA: trajectory-gap v1.0.0</span>
-          <span class="pill">64/64 Core + CompactionGuard Tests Green (Py 3.10&ndash;3.12)</span>
+          <span class="pill">69/69 Core + CompactionGuard Tests Green + Hypothesis Fuzz (Py 3.10&ndash;3.12)</span>
           <span class="pill pill-amber">12/12 Doctor + 16/16 Red-Team Controls Verified</span>
           <span class="pill">Monograph: The Trajectory Gap (149 pp., ISBN 979-8-1541-3749-9)</span>
         </div>
@@ -479,7 +479,7 @@
             <ul>
               <li><code>trajectory-gap doctor</code> / <code>lock</code> / <code>attest</code> / <code>bom</code> / <code>verify --sarif-out</code> + GitHub Action (<code>uses: jdishongh3/trajectory-gap@v1.0.0</code>).</li>
               <li>Policy-as-Code, <code>k-of-n</code> FIDO2 Passkey Quorum &amp; SoD, stdio/HTTP-SSE proxies, SQLite WAL ledger &amp; CEF/OTLP SIEM export.</li>
-              <li><code>TwoRoomAirlock</code>, companion <strong>CompactionGuard v1.0.0</strong> (<code>policy.sock</code>/<code>control.sock</code> + S3 WORM), &amp; vendor-neutral <code>TCR@N</code> CI harness.</li>
+              <li><code>TwoRoomAirlock</code>, companion <strong>CompactionGuard v1.0.1 GA</strong> (<code>policy.sock</code>/<code>control.sock</code>, <code>O(1)</code> taint cache, <code>@v1.0.1</code> action &amp; S3 WORM), &amp; <code>TCR@N</code> CI harness.</li>
             </ul>
           </div>
           <div class="card card-green">
@@ -521,11 +521,11 @@
             </ul>
           </div>
           <div class="card card-green">
-            <h3>3. CompactionGuard Three-Plane Airlock</h3>
-            <p><code>packages/compaction-guard/</code> &amp; <code>compaction-triage doctor</code></p>
+            <h3>3. CompactionGuard Three-Plane Airlock (v1.0.1)</h3>
+            <p><code>packages/compaction-guard/</code>, <code>doctor</code> &amp; <code>bench</code></p>
             <ul>
-              <li>Decouples pinned policies from compacting LLM windows across isolated <code>policy.sock</code> &amp; <code>control.sock</code> Unix daemons with seccomp-BPF &amp; <code>DispatchLease</code> burning.</li>
-              <li>Passes <strong>16/16</strong> differential red-team vectors + Hypothesis stateful capability fuzzing + AWS S3 Object-Lock WORM notarization.</li>
+              <li>Decouples pinned policies from compacting LLM windows across <code>policy.sock</code> &amp; <code>control.sock</code> with <code>O(1)</code> taint caching, torn-tail crash recovery, seccomp-BPF &amp; <code>DispatchLease</code> burning.</li>
+              <li>Passes <strong>16/16</strong> red-team vectors, 50-cycle P99 benchmark, <code>ruff</code> + <code>mypy --strict</code>, Hypothesis fuzzing, pinned <code>@v1.0.1</code> GitHub Action &amp; AWS S3 Object-Lock WORM IR runbook.</li>
             </ul>
           </div>
           <div class="card">
@@ -540,7 +540,7 @@
         <div class="card" style="margin-top:0.95rem;">
           <h3>Production Verification Telemetry (GitHub Actions CI Green)</h3>
           <div class="grid-4" style="margin-top:0.4rem;">
-            <div><div class="stat-num" style="color:var(--emerald);">64 / 64</div><div class="stat-label">Unit, Chaos, Quorum &amp; Fuzz Tests (Py 3.10&ndash;3.12)</div></div>
+            <div><div class="stat-num" style="color:var(--emerald);">69 / 69</div><div class="stat-label">Unit, Chaos, Quorum &amp; Fuzz Tests (Py 3.10&ndash;3.12 + Ruff/Mypy Strict)</div></div>
             <div><div class="stat-num" style="color:var(--cyan);">12 + 16</div><div class="stat-label">Core Doctor + CompactionGuard Red-Team Vectors</div></div>
             <div><div class="stat-num" style="color:var(--amber);">2-of-N</div><div class="stat-label">FIDO2 WebAuthn P-256 Quorum + SoD Enforcement</div></div>
             <div><div class="stat-num" style="color:var(--violet);">SLSA + CDX</div><div class="stat-label">P-256 DSSE Attestation, CycloneDX 1.6 &amp; SARIF 2.1.0</div></div>
@@ -694,12 +694,12 @@
             </ul>
           </div>
           <div class="card card-highlight">
-            <h3>Proof of Execution: 24-Repo Sovereign Security Stack Live on GitHub</h3>
+            <h3>Proof of Execution: 24-Repo Sovereign Stack (27 Public Repos, 26/26 CI Green)</h3>
             <ul>
               <li><strong>Silicon &amp; Kernel (L0&ndash;L8):</strong> Bare-metal x86-64 Assembly PQC (<code>sigil-asm</code>, <code>lattice-asm</code>, <code>signet-pq-asm</code>), Go Landlock/seccomp (<code>agentcage</code>), C11 DIFT VM (<code>ironvm-c</code>), C++20 415 MB/s DFA firewall (<code>laminar-cpp</code>), and Java 21/25 RASP (<code>bytewarden-java</code>).</li>
-              <li><strong>Agentic Control Plane (L9&ndash;L13):</strong> <strong><code>trajectory-gap v1.0.0 GA</code></strong> + <strong><code>compaction-guard v1.0.0 GA</code></strong>, Dual-Lattice IFC (<code>mcp-lattice</code>), Macaroons (<code>capchain</code>), Bounded Model Checker (<code>flowproof</code>), and ATT&amp;CK&times;ATLAS correlator (<code>purpletrace</code>).</li>
+              <li><strong>Agentic Control Plane (L9&ndash;L13 + Companions):</strong> <strong><code>trajectory-gap v1.0.0 GA</code></strong> + <strong><code>compaction-guard v1.0.1 GA</code></strong>, Dual-Lattice IFC (<code>mcp-lattice</code>), Macaroons (<code>capchain</code>), Bounded Model Checker (<code>flowproof</code>), ATT&amp;CK&times;ATLAS correlator (<code>purpletrace</code>), and <code>verievolve</code>.</li>
               <li><strong>Formal Proofs &amp; Post-Quantum (L14&ndash;L22):</strong> Lean 4 kernel-verified policy compiler (<code>proofgate-lean</code>, 57 theorems, 0 sorry), safe-Rust <code>zk-STARK</code> (<code>zk-trajectory</code>), Zig TFHE FHE (<code>blindgate-fhe</code>), and C11 AVX2 3-of-5 Threshold PQ MPC (<code>cerberus-pq</code>).</li>
-              <li><strong>Unified Operating Console:</strong> <code>aegis-omni</code> unifying all 24 sovereign repos across 6 Defense Planes and 10 languages with OpenSSL 3.6.5 <code>ML-DSA-65</code> Merkle receipts.</li>
+              <li><strong>Unified Operating Console:</strong> <code>aegis-omni</code> unifying all 24 sovereign stack repos across 6 Defense Planes and 10 languages with OpenSSL 3.6.5 <code>ML-DSA-65</code> Merkle receipts.</li>
             </ul>
           </div>
         </div>

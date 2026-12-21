@@ -1,4 +1,4 @@
-"""TrajectoryGate CompactionGuard Security Framework (v1.0.0 GA)."""
+"""TrajectoryGate CompactionGuard Security Framework (v1.0.1 GA)."""
 
 from ._version import __version__
 from .ciso_console import CisoApprovalConsole, QuarantinedAction, Tier3QuarantineQueue

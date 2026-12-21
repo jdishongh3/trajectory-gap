@@ -4,7 +4,8 @@
 [![Release](https://img.shields.io/badge/Release-v1.0.0_GA-10b981.svg)](https://github.com/jdishongh3/trajectory-gap/releases/tag/v1.0.0)
 [![Security Lab](https://img.shields.io/badge/Interactive-Security_Lab-38bdf8.svg)](https://jdishongh3.github.io/trajectory-gap/lab.html)
 [![Pitch Deck](https://img.shields.io/badge/Seed_%26_M%26A-10--Slide_Deck-0ea5e9.svg)](https://jdishongh3.github.io/trajectory-gap/deck.html)
-[![CompactionGuard](https://img.shields.io/badge/Companion-CompactionGuard_v1.0.0-a78bfa.svg)](https://github.com/jdishongh3/compaction-guard)
+[![CompactionGuard](https://img.shields.io/badge/Companion-CompactionGuard_v1.0.1-a78bfa.svg)](https://github.com/jdishongh3/compaction-guard)
+[![Tests](https://img.shields.io/badge/CI_Tests-69%2F69_Green_%2B_Hypothesis-10b981.svg)](https://github.com/jdishongh3/trajectory-gap/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 [![ISBN](https://img.shields.io/badge/Book_ISBN-979--8--1541--3749--9-f59e0b.svg)](#companion-monograph--founding-design-partner-program)
@@ -16,7 +17,7 @@
 ## What's New in `v1.0.0` GA (Production/Stable Release)
 
 1. **12-Control Cryptographic Self-Audit (`doctor.py`, `trajectory-gap doctor`) & Concurrency-Verified GA Stability**:
-   Run `trajectory-gap doctor --config mcp.json --lockfile mcp.lock --policy enterprise_policy.json` in CI or production to execute 12 live adversarial & cryptographic invariant checks (Airlock Unicode smuggling, SSRF, `mcp.lock` drift, P-256 SLSA v1.0 attestation, CycloneDX 1.6 AI-BOM, SARIF 2.1.0, Policy-as-Code, `2-of-2` Passkey Quorum/SoD, TOCTOU/replay, Multi-Tenant RBAC, SQLite WAL SQL-row forgery detection, and Memory Vault rollback). Verified under 10-thread simultaneous replay race chaos testing (`1/10` atomic execution, `9/10` `REPLAY_BLOCKED`), PEP 561 `py.typed`, Python 3.10–3.12 CI matrix, and full [`CHANGELOG.md`](CHANGELOG.md).
+   Run `trajectory-gap doctor --config mcp.json --lockfile mcp.lock --policy enterprise_policy.json` in CI or production to execute 12 live adversarial & cryptographic invariant checks (Airlock Unicode smuggling, SSRF, `mcp.lock` drift, P-256 SLSA v1.0 attestation, CycloneDX 1.6 AI-BOM, SARIF 2.1.0, Policy-as-Code, `2-of-2` Passkey Quorum/SoD, TOCTOU/replay, Multi-Tenant RBAC, SQLite WAL SQL-row forgery detection, and Memory Vault rollback). Verified across **69/69** CI tests (**55** core unit/chaos/quorum tests + **14** CompactionGuard unit/chaos/red-team tests + Hypothesis stateful fuzzing) with 10-thread simultaneous replay race chaos testing (`1/10` atomic execution, `9/10` `REPLAY_BLOCKED`), PEP 561 `py.typed`, Python 3.10–3.12 CI matrix, and full [`CHANGELOG.md`](CHANGELOG.md).
 2. **CycloneDX 1.6 AI-BOM / CBOM + P-256 SLSA v1.0 Attested `mcp.lock` + SARIF 2.1.0 (`bom_exporter.py`, `lock_attestation.py`, `sarif_exporter.py`, `action.yml`)**:
    Deterministic SHA-256 lockfiles, OpenSSL-verified NIST P-256 (`ES256`) DSSE / SLSA v1.0 attestations defeating dual-file PR tampering, CycloneDX 1.6 AI-BOM/CBOM JSON exports (`purl`, Policy SHA-256, `cryptoProperties`), and OASIS SARIF 2.1.0 GitHub Code Scanning alerts (`TG-MCP-001`..`TG-MCP-008`).
 3. **Sync/Async Drop-In Agent SDK, Persistent Multi-Tenant RBAC & Hardened K8s/Prometheus Kit (`adapters.py`, `tenant_rbac.py`, `audit_ledger.py`, `Dockerfile`, `deploy/`)**:
@@ -112,11 +113,11 @@ python3 -m venv .venv && ./.venv/bin/pip install -e .
 
 ---
 
-## TrajectoryGate Ecosystem: CompactionGuard (`v1.0.0` GA)
+## TrajectoryGate Ecosystem: CompactionGuard (`v1.0.1` GA)
 
-**CompactionGuard** (`packages/compaction-guard/`) is TrajectoryGate's **Milestone `v1.0.0` GA** companion three-plane cryptographic policy airlock (`policy.sock` / `control.sock`), post-compaction constraint enforcement, monotonic sub-agent capability attenuation, `k-of-n` SoD CISO Quorum console, and WORM S3 Object-Lock audit notarization package (Apache-2.0, PEP 561 `py.typed`, verified across Python 3.10–3.12 in root CI).
+**CompactionGuard** (`packages/compaction-guard/`) is TrajectoryGate's **Production/Stable (`v1.0.1` GA)** companion three-plane cryptographic policy airlock (`policy.sock` / `control.sock`), `O(1)` incremental taint cache & compaction window auditor, monotonic sub-agent capability attenuation, `k-of-n` SoD CISO Quorum console, power-loss torn-tail ledger recovery, and WORM S3 Object-Lock audit notarization package (Apache-2.0, PEP 561 `py.typed`, `ruff` + `mypy --strict`, verified across Python 3.10–3.12 in root CI).
 
-* **Standalone Repository & Composite GitHub Action:** [https://github.com/jdishongh3/compaction-guard](https://github.com/jdishongh3/compaction-guard) (`uses: jdishongh3/compaction-guard@main`)
+* **Standalone Repository & Pinned Composite GitHub Action:** [https://github.com/jdishongh3/compaction-guard](https://github.com/jdishongh3/compaction-guard) (`uses: jdishongh3/compaction-guard@v1.0.1`)
 * **Capabilities Inventory (15 Domains & 16-Vector Red-Team Matrix):** [`packages/compaction-guard/docs/CAPABILITIES.md`](packages/compaction-guard/docs/CAPABILITIES.md)
 * **Three-Plane Unix-Socket Architecture & Incident Response Runbook:** [`packages/compaction-guard/docs/ARCHITECTURE.md`](packages/compaction-guard/docs/ARCHITECTURE.md) | [`packages/compaction-guard/docs/INCIDENT_RESPONSE_RUNBOOK.md`](packages/compaction-guard/docs/INCIDENT_RESPONSE_RUNBOOK.md)
 * **Self-Audit Doctor, 50-Cycle Benchmark & Strict Typing CI:** `compaction-triage doctor --json` | `compaction-triage bench --cycles 50 --json` | `ruff` + `mypy --strict` | [`packages/compaction-guard/CHANGELOG.md`](packages/compaction-guard/CHANGELOG.md)

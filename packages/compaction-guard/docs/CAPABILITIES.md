@@ -1,6 +1,6 @@
-# TrajectoryGate — CompactionGuard Summary of Capabilities (`v1.0.0` GA)
+# TrajectoryGate — CompactionGuard Summary of Capabilities (`v1.0.1` GA)
 
-**CompactionGuard** (`compaction_guard` v1.0.0 GA) is TrajectoryGate's cryptographic runtime governance and post-compaction airlock framework for enterprise agentic AI systems. It eliminates **context-compaction constraint amnesia**, **indirect prompt-injection tool hijack**, **confused-deputy sub-agent escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, **Tier-3 token replay**, and **TOCTOU wire tampering**.
+**CompactionGuard** (`compaction_guard` v1.0.1 GA) is TrajectoryGate's cryptographic runtime governance and post-compaction airlock framework for enterprise agentic AI systems. It eliminates **context-compaction constraint amnesia**, **indirect prompt-injection tool hijack**, **confused-deputy sub-agent escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, **Tier-3 token replay**, and **TOCTOU wire tampering**.
 
 ---
 

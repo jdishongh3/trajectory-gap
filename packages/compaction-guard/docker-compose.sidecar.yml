@@ -1,6 +1,6 @@
 services:
   policy-sidecar:
-    image: trajectorygate-compaction-guard:1.0.0
+    image: trajectorygate-compaction-guard:1.0.1
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar
@@ -19,7 +19,7 @@ services:
       - ALL
 
   sandboxed-executor:
-    image: trajectorygate-compaction-guard:1.0.0
+    image: trajectorygate-compaction-guard:1.0.1
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar
@@ -40,7 +40,7 @@ services:
       - ALL
 
   untrusted-agent-worker:
-    image: trajectorygate-compaction-guard:1.0.0
+    image: trajectorygate-compaction-guard:1.0.1
     build:
       context: .
       dockerfile: deploy/Dockerfile.sidecar

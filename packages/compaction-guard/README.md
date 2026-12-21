@@ -1,21 +1,23 @@
-# TrajectoryGate — CompactionGuard (`compaction-guard` v1.0.0 GA)
+# TrajectoryGate — CompactionGuard (`compaction-guard` v1.0.1 GA)
 
 [![Security CI](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml/badge.svg)](https://github.com/jdishongh3/compaction-guard/actions/workflows/security-ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.0.0_GA-10b981.svg)](https://github.com/jdishongh3/compaction-guard/releases/tag/v1.0.0)
+[![Release](https://img.shields.io/badge/Release-v1.0.1_GA-10b981.svg)](https://github.com/jdishongh3/compaction-guard/releases/tag/v1.0.1)
 [![TrajectoryGate Core](https://img.shields.io/badge/TrajectoryGate-trajectory--gap_v1.0.0-38bdf8.svg)](https://github.com/jdishongh3/trajectory-gap)
+[![Verification](https://img.shields.io/badge/Tests-14_Unit_%2B_Hypothesis_%2B_16%2F16_RedTeam-0ea5e9.svg)](.github/workflows/security-ci.yml)
+[![Static Checks](https://img.shields.io/badge/Quality-Ruff_%2B_Mypy_Strict-a78bfa.svg)](pyproject.toml)
 [![Security Policy](https://img.shields.io/badge/Security-SECURITY.md-f59e0b.svg)](SECURITY.md)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
 
 > **Three-Plane Cryptographic Policy Airlock, Post-Compaction Constraint Enforcement, `k-of-n` CISO Quorum, Capability Attenuation, and WORM S3 Object-Lock Audit Notarization for Agentic AI.**
 
-Built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)) to **Milestone `v1.0.0` GA (Production/Stable)** parity with [`trajectory-gap`](https://github.com/jdishongh3/trajectory-gap), **CompactionGuard** hardens autonomous and long-running LLM harnesses against **compaction constraint amnesia**, **indirect prompt injection**, **sub-agent privilege escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, and **TOCTOU tool-argument tampering**.
+Built by **TrajectoryGate** ([`@jdishongh3`](https://github.com/jdishongh3)) as a **Production/Stable (`v1.0.1` GA)** companion runtime to [`trajectory-gap`](https://github.com/jdishongh3/trajectory-gap), **CompactionGuard** hardens autonomous and long-running LLM harnesses against **compaction constraint amnesia**, **indirect prompt injection**, **sub-agent privilege escalation**, **tier-downgrade spoofing**, **obfuscated SSRF**, and **TOCTOU tool-argument tampering** — backed by **14** deterministic unit/chaos/red-team tests + Hypothesis stateful capability fuzzing, **16/16** differential red-team vectors, `ruff` + `mypy --strict`, and a live **50-cycle** P50/P95/P99 benchmark across Python `3.10–3.12`.
 
 - **Capabilities Summary:** See [`docs/CAPABILITIES.md`](docs/CAPABILITIES.md) for the complete 15-domain capabilities inventory and **16-vector** red-team mitigation matrix.
 - **System Architecture:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the three-plane Unix-socket (`policy.sock` / `control.sock`) specification.
 - **Incident Response Runbook:** See [`docs/INCIDENT_RESPONSE_RUNBOOK.md`](docs/INCIDENT_RESPONSE_RUNBOOK.md) for offline WORM S3 forensics, torn-tail crash recovery, containment, and KMS break-glass SOPs.
 - **Security Policy:** See [`SECURITY.md`](SECURITY.md) for covered security boundaries and responsible disclosure.
-- **Changelog:** See [`CHANGELOG.md`](CHANGELOG.md) for `v1.0.0` GA hardening and release history.
+- **Changelog:** See [`CHANGELOG.md`](CHANGELOG.md) for `v1.0.1` GA release notes and hardening history.
 
 ---
 
@@ -49,12 +51,12 @@ ruff check src tests && mypy --strict src
 
 ```yaml
 - name: Run CompactionGuard Cryptographic Doctor
-  uses: jdishongh3/compaction-guard@main
+  uses: jdishongh3/compaction-guard@v1.0.1
   with:
     mode: "doctor"
 
 - name: Enforce 50-Cycle Compaction & 3-Plane UDS P99 Budget
-  uses: jdishongh3/compaction-guard@main
+  uses: jdishongh3/compaction-guard@v1.0.1
   with:
     mode: "bench"
     cycles: "50"
@@ -67,17 +69,17 @@ ruff check src tests && mypy --strict src
 
 ```text
 compaction-guard/
-├── pyproject.toml                       # PEP 621 / PEP 639 v1.0.0 GA package, Ruff & Mypy strict config
-├── action.yml                           # Reusable injection-safe composite GitHub Action
-├── CHANGELOG.md                         # Release history & v1.0.0 GA security hardening log
+├── pyproject.toml                       # PEP 621 / PEP 639 v1.0.1 GA package, Ruff & Mypy strict config
+├── action.yml                           # Reusable injection-safe composite GitHub Action (@v1.0.1)
+├── CHANGELOG.md                         # Release history & v1.0.1 GA security hardening log
 ├── hardened_compaction_harness.py       # End-to-end streaming + 3-plane Unix-socket demo
-├── docker-compose.sidecar.yml           # Isolated 3-container airlock topology (v1.0.0)
+├── docker-compose.sidecar.yml           # Isolated 3-container airlock topology (v1.0.1)
 ├── docs/
 │   ├── CAPABILITIES.md                  # Executive & technical 15-domain / 16-vector matrix
 │   ├── ARCHITECTURE.md                  # Three-plane cryptographic design specification
 │   └── INCIDENT_RESPONSE_RUNBOOK.md     # Offline WORM triage, torn-tail recovery & KMS break-glass SOPs
 ├── src/compaction_guard/
-│   ├── _version.py                      # Single-source version ("1.0.0")
+│   ├── _version.py                      # Single-source version ("1.0.1")
 │   ├── py.typed                         # PEP 561 typed package marker
 │   ├── policy_gate.py                   # PolicyPin, SignedPolicyGate, CapabilityBundle, stream gate
 │   ├── compaction.py                    # O(1) IncrementalTaintCache, CompactionWindowAuditor & benchmark
