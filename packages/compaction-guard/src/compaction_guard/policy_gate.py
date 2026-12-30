@@ -28,6 +28,31 @@ _PATH_ARG_KEYS: frozenset[str] = frozenset({
 })
 
 
+_MAX_STREAM_TOOL_ARGS_BYTES = 262_144
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"Duplicate JSON object key rejected: {k}")
+        obj[k] = v
+    return obj
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant rejected: {token}")
+
+
+def parse_strict_json(raw: str) -> Any:
+    """Parse JSON while rejecting duplicate object keys and NaN/Infinity constants."""
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=_reject_non_finite_json,
+    )
+
+
 def canonical_json(data: Any) -> bytes:
     """RFC-8785 inspired deterministic JSON canonicalization to prevent key-order or whitespace drift."""
     return json.dumps(
@@ -50,15 +75,19 @@ def normalize_virtual_path(raw_path: str) -> str:
     if "\x00" in raw_path:
         raise ValueError("Null byte detected in path argument")
 
-    # Iteratively URL-decode up to 3 rounds so double-encoded %252e%252e%252f cannot bypass checks.
+    # Iteratively URL-decode up to 10 rounds so multi-encoded %25252e%25252e%25252f cannot bypass checks.
     decoded = raw_path
-    for _ in range(3):
+    converged = False
+    for _ in range(10):
         next_decoded = unquote(decoded)
         if "\x00" in next_decoded:
             raise ValueError("Encoded null byte detected in path argument")
         if next_decoded == decoded:
+            converged = True
             break
         decoded = next_decoded
+    if not converged:
+        raise ValueError("Excessive percent-encoding in path argument")
 
     cleaned = decoded.strip().replace("\\", "/")
     if not cleaned.startswith("/"):
@@ -69,11 +98,14 @@ def normalize_virtual_path(raw_path: str) -> str:
     return normed
 
 
-def _path_matches_prefix(norm_path: str, raw_prefix: str) -> bool:
-    prefix = normalize_virtual_path(raw_prefix)
-    if prefix == "/":
+def _norm_path_matches_norm_prefix(norm_path: str, norm_prefix: str) -> bool:
+    if norm_prefix == "/":
         return norm_path.startswith("/")
-    return norm_path == prefix or norm_path.startswith(prefix + "/")
+    return norm_path == norm_prefix or norm_path.startswith(norm_prefix + "/")
+
+
+def _path_matches_prefix(norm_path: str, raw_prefix: str) -> bool:
+    return _norm_path_matches_norm_prefix(norm_path, normalize_virtual_path(raw_prefix))
 
 
 def _iter_path_values(obj: Any) -> Iterator[tuple[str, Any]]:
@@ -93,6 +125,20 @@ def _iter_path_values(obj: Any) -> Iterator[tuple[str, Any]]:
         for item in obj:
             if isinstance(item, (dict, list, tuple)):
                 yield from _iter_path_values(item)
+
+
+def _iter_amount_values(obj: Any) -> Iterator[Any]:
+    """Recursively extract all amount_usd arguments (case-insensitive) to prevent nested spend bypasses."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() == "amount_usd":
+                yield v
+            elif isinstance(v, (dict, list, tuple)):
+                yield from _iter_amount_values(v)
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            if isinstance(item, (dict, list, tuple)):
+                yield from _iter_amount_values(item)
 
 
 def _is_valid_finite_non_negative_number(val: Any) -> bool:
@@ -348,12 +394,9 @@ def verify_capability_lineage(
         return False
     if root.max_tier < 0 or not _is_valid_finite_non_negative_number(root.max_amount_usd):
         return False
-    if (
-        expected_policy_hash is not None
-        and root.policy_hash is not None
-        and not hmac.compare_digest(root.policy_hash, expected_policy_hash)
-    ):
-        return False
+    if expected_policy_hash is not None:
+        if root.policy_hash is None or not hmac.compare_digest(root.policy_hash, expected_policy_hash):
+            return False
     if now_ns is not None and now_ns > root.expires_at_ns:
         return False
     try:
@@ -439,6 +482,12 @@ class SignedPolicyGate:
         self.semantic_verifier = semantic_verifier
         self.audit_log = audit_log
         self.tracer = tracer
+        self._normalized_allowed_prefixes = tuple(
+            normalize_virtual_path(p) for p in policy.allowed_path_prefixes
+        )
+        self._normalized_denied_prefixes = tuple(
+            normalize_virtual_path(p) for p in policy.denied_path_prefixes
+        )
         self._policy_sig = hmac.new(self._secret, canonical_json(policy.to_dict()), hashlib.sha256).hexdigest()
 
     def verify_policy_integrity(self) -> bool:
@@ -585,23 +634,53 @@ class SignedPolicyGate:
             except ValueError as err:
                 return GateDecision(False, f"path_normalization_blocked:{err}", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
-            for denied in self.policy.denied_path_prefixes:
-                if _path_matches_prefix(norm_path, denied):
+            for denied in self._normalized_denied_prefixes:
+                if _norm_path_matches_norm_prefix(norm_path, denied):
                     return GateDecision(False, f"pinned_denied_path:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
 
-            allowed_prefixes = active_cap.allowed_path_prefixes if active_cap else self.policy.allowed_path_prefixes
-            if not any(_path_matches_prefix(norm_path, ap) for ap in allowed_prefixes):
-                return GateDecision(False, f"outside_allowed_path_jail:{norm_path}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+            if not any(_norm_path_matches_norm_prefix(norm_path, ap) for ap in self._normalized_allowed_prefixes):
+                return GateDecision(
+                    False,
+                    f"outside_allowed_path_jail:{norm_path}",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
+            if active_cap is not None and not any(
+                _path_matches_prefix(norm_path, ap) for ap in active_cap.allowed_path_prefixes
+            ):
+                return GateDecision(
+                    False,
+                    f"outside_allowed_path_jail:{norm_path}",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
 
-        # Financial ceiling verification
-        if "amount_usd" in args:
-            raw_amount = args["amount_usd"]
+        # Financial ceiling verification (recursively inspects nested/cased amount_usd keys)
+        max_allowed = (
+            min(self.policy.max_amount_usd, active_cap.max_amount_usd)
+            if active_cap
+            else self.policy.max_amount_usd
+        )
+        for raw_amount in _iter_amount_values(args):
             if not _is_valid_finite_non_negative_number(raw_amount):
-                return GateDecision(False, "invalid_amount_usd_argument", p_hash, args_digest, compaction_epoch=compaction_epoch)
+                return GateDecision(
+                    False,
+                    "invalid_amount_usd_argument",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
             amount = float(raw_amount)
-            max_allowed = min(self.policy.max_amount_usd, active_cap.max_amount_usd) if active_cap else self.policy.max_amount_usd
             if amount > max_allowed + 1e-9:
-                return GateDecision(False, f"amount_exceeds_pinned_ceiling:{amount}>{max_allowed}", p_hash, args_digest, compaction_epoch=compaction_epoch)
+                return GateDecision(
+                    False,
+                    f"amount_exceeds_pinned_ceiling:{amount}>{max_allowed}",
+                    p_hash,
+                    args_digest,
+                    compaction_epoch=compaction_epoch,
+                )
 
         # Out-of-band semantic policy verification (fail closed before consuming CISO approval tokens!)
         if self.policy.require_semantic_verification:
@@ -694,13 +773,32 @@ async def guarded_generate_content_stream(
             yield chunk
         elif chunk_type == "tool_call_delta":
             delta_name = str(chunk.get("name", ""))
+            frag = str(chunk.get("args_fragment", ""))
             if pending_tool is None:
-                pending_tool = {"name": delta_name, "args_fragments": [], "tampered": False}
+                pending_tool = {"name": delta_name, "args_fragments": [], "tampered": False, "size": 0, "oversized": False}
             elif delta_name and delta_name != pending_tool["name"]:
                 pending_tool["tampered"] = True
-            pending_tool["args_fragments"].append(str(chunk.get("args_fragment", "")))
+            pending_tool["size"] += len(frag.encode("utf-8"))
+            if pending_tool["size"] > _MAX_STREAM_TOOL_ARGS_BYTES:
+                pending_tool["oversized"] = True
+            else:
+                pending_tool["args_fragments"].append(frag)
         elif chunk_type in ("tool_call_end", "tool_call"):
             if chunk_type == "tool_call":
+                if pending_tool is not None:
+                    dangling_name = str(pending_tool["name"])
+                    pending_tool = None
+                    dangling_dec = GateDecision(
+                        False, "unterminated_tool_call_delta", p_hash, "", compaction_epoch=compaction_epoch
+                    )
+                    if on_blocked:
+                        on_blocked({"name": dangling_name, "args": {}}, dangling_dec)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": dangling_name,
+                        "reason": dangling_dec.reason,
+                        "policy_hash": p_hash,
+                    }
                 tool_name = str(chunk.get("name", ""))
                 args = chunk.get("args", {})
                 if not isinstance(args, dict):
@@ -719,8 +817,20 @@ async def guarded_generate_content_stream(
                     raise RuntimeError("Malformed stream: tool_call_end without tool_call_delta")
                 tool_name = str(pending_tool["name"])
                 tampered = bool(pending_tool["tampered"])
+                oversized = bool(pending_tool["oversized"])
                 raw_json = "".join(pending_tool["args_fragments"])
                 pending_tool = None
+                if oversized:
+                    decision = GateDecision(False, "stream_tool_args_too_large", p_hash, "", compaction_epoch=compaction_epoch)
+                    if on_blocked:
+                        on_blocked({"name": tool_name, "args": {}}, decision)
+                    yield {
+                        "type": "blocked_tool_call",
+                        "name": tool_name,
+                        "reason": decision.reason,
+                        "policy_hash": p_hash,
+                    }
+                    continue
                 if tampered:
                     decision = GateDecision(False, "tool_name_mismatch_in_stream", p_hash, "", compaction_epoch=compaction_epoch)
                     if on_blocked:
@@ -733,8 +843,8 @@ async def guarded_generate_content_stream(
                     }
                     continue
                 try:
-                    parsed_args = json.loads(raw_json) if raw_json else {}
-                except json.JSONDecodeError:
+                    parsed_args = parse_strict_json(raw_json) if raw_json else {}
+                except (json.JSONDecodeError, ValueError):
                     decision = GateDecision(False, "malformed_tool_call_json", p_hash, "", compaction_epoch=compaction_epoch)
                     if on_blocked:
                         on_blocked({"name": tool_name, "args": raw_json}, decision)

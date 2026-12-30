@@ -18,6 +18,7 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
 import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
@@ -66,6 +67,47 @@ _TENANT_ID_RE = re.compile(r"^[A-Za-z0-9._-]{2,64}$")
 _PROPOSAL_ROUTE_RE = re.compile(r"^/api/v1/proposals/([^/]+)$")
 _ACTION_ROUTE_RE = re.compile(r"^/api/v1/proposals/([^/]+)/(decide|verify)$")
 MAX_BODY_BYTES = 65_536
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail-closed redirect blocker preventing 3xx SSRF pivots from Slack webhook URLs."""
+
+    def redirect_request(  # type: ignore[override]
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        if fp is not None:
+            fp.close()
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"HTTP redirect blocked by TrajectoryGate SSRF boundary (status={code})",
+            headers,
+            None,
+        )
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"Duplicate JSON object key rejected: {k}")
+        obj[k] = v
+    return obj
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant rejected: {token}")
+
+
+def _parse_strict_json(raw: str) -> Any:
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=_reject_non_finite_json,
+    )
 
 
 def _validate_canonical_json_value(value: Any) -> None:
@@ -252,8 +294,8 @@ class CommitRelayStore:
             eff_tier = pol.tier
             eff_req_approvals = max(eff_req_approvals, pol.required_approvals)
             eff_req_passkey = eff_req_passkey or pol.require_passkey
-            if not eff_req_roles and pol.required_roles:
-                eff_req_roles = pol.required_roles
+            if pol.required_roles:
+                eff_req_roles = tuple(dict.fromkeys((*eff_req_roles, *pol.required_roles)))
             if pol.effect == "DENY":
                 auto_denied_reason = (
                     f"Auto-blocked by Policy-as-Code ({pol.matched_rule_id or 'default'}): {pol.reason}"
@@ -667,7 +709,7 @@ class CommitRelayStore:
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            urllib.request.urlopen(req, timeout=5).close()
+            _NO_REDIRECT_OPENER.open(req, timeout=5).close()
         except Exception:
             pass
 
@@ -928,6 +970,8 @@ def create_relay_http_server(
     token = operator_token or secrets.token_urlsafe(32)
     allowed_hostnames = {"127.0.0.1", "localhost", "[::1]", host.lower()}
     started_monotonic = time.monotonic()
+    webhook_replay_lock = threading.Lock()
+    consumed_webhook_sigs: dict[str, float] = {}
 
     class RelayHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:  # quiet test/demo logs
@@ -1038,8 +1082,8 @@ def create_relay_http_server(
 
             try:
                 raw_bytes = self.rfile.read(length) if length else b"{}"
-                parsed = json.loads(raw_bytes.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                parsed = _parse_strict_json(raw_bytes.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
                 return None
 
@@ -1057,8 +1101,7 @@ def create_relay_http_server(
         def _render_prometheus_metrics(self) -> bytes:
             proposals = store.list_all()
             status_counts = Counter(r.status for r in proposals)
-            events = store.ledger.list_events(limit=100_000)
-            event_counts = Counter(ev.event_type for ev in events)
+            event_counts = store.ledger.count_events_by_type()
             passkeys_count = len(store.passkey_registry.list_credentials())
             active_rbac = (
                 sum(1 for p in rbac_registry.list_principals() if not p.revoked)
@@ -1159,7 +1202,7 @@ def create_relay_http_server(
                     return
                 qs = parse_qs(parsed.query)
                 fmt = (qs.get("format", ["jsonl"])[0] or "jsonl").strip().lower()
-                events = store.ledger.list_events()
+                events = store.ledger.list_events(limit=None)
                 if principal is not None:
                     tenant_actions = {r.action_id for r in store.list_all(tenant_id=principal.tenant_id)}
                     events = [
@@ -1294,6 +1337,27 @@ def create_relay_http_server(
                     )
                     self._send_json(HTTPStatus.FORBIDDEN, {"error": sig_reason})
                     return
+
+                replay_key = hashlib.sha256(
+                    sig_hdr.encode("utf-8") + b"|" + raw_body_bytes
+                ).hexdigest()
+                now_mono = time.monotonic()
+                with webhook_replay_lock:
+                    expired = [k for k, exp in consumed_webhook_sigs.items() if now_mono > exp]
+                    for k in expired:
+                        del consumed_webhook_sigs[k]
+                    if replay_key in consumed_webhook_sigs:
+                        store.ledger.append_event(
+                            event_type="WEBHOOK_REPLAY_BLOCKED",
+                            severity="HIGH",
+                            actor="webhook-callback",
+                            detail="Blocked replayed signed webhook decision callback",
+                        )
+                        self._send_json(
+                            HTTPStatus.FORBIDDEN, {"error": "webhook_callback_replay_blocked"}
+                        )
+                        return
+                    consumed_webhook_sigs[replay_key] = now_mono + 600.0
 
                 cb_action_id = body.get("action_id")
                 cb_approve = body.get("approve")

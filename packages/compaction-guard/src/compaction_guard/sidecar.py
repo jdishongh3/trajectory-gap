@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import signal
@@ -17,10 +18,26 @@ from typing import Any, cast
 
 from ._version import __version__
 from .observability import HashChainedAuditLog, TelemetryTracer
-from .policy_gate import CapabilityBundle, PolicyPin, SignedPolicyGate, canonical_json, sha256_hex
+from .policy_gate import (
+    CapabilityBundle,
+    PolicyPin,
+    SignedPolicyGate,
+    canonical_json,
+    parse_strict_json,
+    sha256_hex,
+)
 from .semantic import OutOfBandSemanticVerifier
 
 _MAX_WIRE_LINE_BYTES = 65536
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _write_json_line_safe(writer: asyncio.StreamWriter, payload: dict[str, Any]) -> None:
+    try:
+        writer.write(canonical_json(payload) + b"\n")
+        await writer.drain()
+    except OSError as exc:
+        _LOGGER.debug("Sidecar client disconnected before response flush: %s", exc)
 
 
 @dataclass(frozen=True)
@@ -52,14 +69,20 @@ class DispatchLease:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DispatchLease:
+        exp_ns = data["expires_at_ns"]
+        if isinstance(exp_ns, bool) or not isinstance(exp_ns, int):
+            raise TypeError("expires_at_ns must be an integer")
+        for field_name in ("lease_id", "tool_name", "args_sha256", "policy_hash", "nonce", "signature"):
+            if not isinstance(data[field_name], str) or not data[field_name]:
+                raise TypeError(f"{field_name} must be a non-empty string")
         return cls(
-            lease_id=str(data["lease_id"]),
-            tool_name=str(data["tool_name"]),
-            args_sha256=str(data["args_sha256"]),
-            policy_hash=str(data["policy_hash"]),
-            nonce=str(data["nonce"]),
-            expires_at_ns=int(data["expires_at_ns"]),
-            signature=str(data["signature"]),
+            lease_id=data["lease_id"],
+            tool_name=data["tool_name"],
+            args_sha256=data["args_sha256"],
+            policy_hash=data["policy_hash"],
+            nonce=data["nonce"],
+            expires_at_ns=exp_ns,
+            signature=data["signature"],
         )
 
     @classmethod
@@ -131,14 +154,18 @@ class CompactionSidecarDaemon:
         self._server: asyncio.AbstractServer | None = None
 
     async def start(self) -> None:
-        if self.socket_path.exists():
+        if self.socket_path.is_symlink() or self.socket_path.exists():
             self.socket_path.unlink()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        self._server = await asyncio.start_unix_server(
-            self._handle_client,
-            path=str(self.socket_path),
-            limit=_MAX_WIRE_LINE_BYTES,
-        )
+        old_umask = os.umask(0o177)
+        try:
+            self._server = await asyncio.start_unix_server(
+                self._handle_client,
+                path=str(self.socket_path),
+                limit=_MAX_WIRE_LINE_BYTES,
+            )
+        finally:
+            os.umask(old_umask)
         os.chmod(self.socket_path, 0o600)
 
     async def stop(self) -> None:
@@ -157,29 +184,27 @@ class CompactionSidecarDaemon:
             if len(raw_line) > _MAX_WIRE_LINE_BYTES:
                 resp: dict[str, Any] = {"allowed": False, "reason": "sidecar_payload_too_large"}
             else:
-                req = json.loads(raw_line.decode("utf-8"))
+                req = parse_strict_json(raw_line.decode("utf-8"))
                 if not isinstance(req, dict):
                     resp = {"allowed": False, "reason": "sidecar_request_must_be_object"}
                 else:
                     resp = self._dispatch_request(req)
 
-            writer.write(canonical_json(resp) + b"\n")
-            await writer.drain()
+            await _write_json_line_safe(writer, resp)
         except asyncio.LimitOverrunError:
-            err_payload = canonical_json({"allowed": False, "reason": "sidecar_payload_too_large"}) + b"\n"
-            writer.write(err_payload)
-            await writer.drain()
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            err_payload = canonical_json({"allowed": False, "reason": "sidecar_malformed_json"}) + b"\n"
-            writer.write(err_payload)
-            await writer.drain()
+            await _write_json_line_safe(writer, {"allowed": False, "reason": "sidecar_payload_too_large"})
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            await _write_json_line_safe(writer, {"allowed": False, "reason": "sidecar_malformed_json"})
         except Exception as exc:  # noqa: BLE001
-            err_payload = canonical_json({"allowed": False, "reason": f"sidecar_error:{type(exc).__name__}"}) + b"\n"
-            writer.write(err_payload)
-            await writer.drain()
+            await _write_json_line_safe(
+                writer, {"allowed": False, "reason": f"sidecar_error:{type(exc).__name__}"}
+            )
         finally:
             writer.close()
-            await writer.wait_closed()
+            try:
+                await writer.wait_closed()
+            except OSError as exc:
+                _LOGGER.debug("Sidecar socket close error: %s", exc)
 
     def _dispatch_request(self, req: dict[str, Any]) -> dict[str, Any]:
         action = req.get("action", "authorize")

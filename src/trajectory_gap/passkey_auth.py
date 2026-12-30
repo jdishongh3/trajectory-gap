@@ -99,6 +99,8 @@ def _cbor_decode(data: bytes, offset: int = 0, depth: int = 0) -> tuple[Any, int
         return data[offset : offset + length].decode("utf-8"), offset + length
     if major == 4:  # array
         count, offset = _cbor_read_arg(data, offset, ai)
+        if count > len(data) - offset:
+            raise ValueError("CBOR array length exceeds remaining input bytes")
         items: list[Any] = []
         for _ in range(count):
             item, offset = _cbor_decode(data, offset, depth + 1)
@@ -106,9 +108,13 @@ def _cbor_decode(data: bytes, offset: int = 0, depth: int = 0) -> tuple[Any, int
         return items, offset
     if major == 5:  # map
         count, offset = _cbor_read_arg(data, offset, ai)
+        if count * 2 > len(data) - offset:
+            raise ValueError("CBOR map length exceeds remaining input bytes")
         mapping: dict[Any, Any] = {}
         for _ in range(count):
             k, offset = _cbor_decode(data, offset, depth + 1)
+            if k in mapping:
+                raise ValueError("Duplicate key in CBOR map")
             v, offset = _cbor_decode(data, offset, depth + 1)
             mapping[k] = v
         return mapping, offset
@@ -122,12 +128,14 @@ def _cbor_decode(data: bytes, offset: int = 0, depth: int = 0) -> tuple[Any, int
     raise ValueError(f"Unsupported CBOR major type {major} (ai={ai})")
 
 
-def extract_p256_from_cose_key(cose_bytes: bytes) -> bytes:
+def extract_p256_from_cose_key(cose_bytes: bytes, *, allow_trailing: bool = False) -> bytes:
     """
     Parse a CBOR-encoded COSE_Key (RFC 8152 EC2 ES256 P-256) and return the validated
     65-byte uncompressed SEC1 public key (`0x04 || X || Y`).
     """
-    cose_map, _ = _cbor_decode(cose_bytes, 0)
+    cose_map, end_offset = _cbor_decode(cose_bytes, 0)
+    if not allow_trailing and end_offset != len(cose_bytes):
+        raise ValueError("Unexpected trailing bytes after COSE_Key CBOR map")
     if not isinstance(cose_map, dict):
         raise ValueError("COSE_Key must decode to a CBOR map")
     if cose_map.get(1) != 2:  # kty == EC2
@@ -151,7 +159,9 @@ def extract_p256_from_attestation_object(attestation_object_b64url: str) -> tupl
     `navigator.credentials.create()` CBOR `attestationObject` (`authData` -> `attestedCredentialData`).
     """
     raw = b64url_decode(attestation_object_b64url)
-    att_obj, _ = _cbor_decode(raw, 0)
+    att_obj, end_offset = _cbor_decode(raw, 0)
+    if end_offset != len(raw):
+        raise ValueError("Unexpected trailing bytes in WebAuthn attestationObject")
     if not isinstance(att_obj, dict) or not isinstance(att_obj.get("authData"), bytes):
         raise ValueError("Invalid WebAuthn attestationObject CBOR structure")
     auth_data: bytes = att_obj["authData"]
@@ -167,7 +177,8 @@ def extract_p256_from_attestation_object(attestation_object_b64url: str) -> tupl
         raise ValueError("Invalid WebAuthn credentialIdLength in attestedCredentialData")
     cred_id_bytes = auth_data[55:cred_end]
     cose_bytes = auth_data[cred_end:]
-    sec1 = extract_p256_from_cose_key(cose_bytes)
+    has_extensions = bool(flags & 0x80)
+    sec1 = extract_p256_from_cose_key(cose_bytes, allow_trailing=has_extensions)
     return b64url_encode(cred_id_bytes), sec1
 
 _Point = tuple[int, int] | None
@@ -290,25 +301,31 @@ def _parse_ecdsa_signature(sig: bytes) -> tuple[int, int]:
     if len(sig) < 8 or sig[0] != 0x30:
         raise ValueError("Invalid ECDSA signature encoding (expected 64-byte P1363 or ASN.1 DER)")
     seq_len = sig[1]
-    if seq_len != len(sig) - 2:
+    if seq_len >= 0x80 or seq_len != len(sig) - 2:
         raise ValueError("Invalid ASN.1 DER SEQUENCE length")
     idx = 2
     if sig[idx] != 0x02:
         raise ValueError("Expected ASN.1 INTEGER for r")
     r_len = sig[idx + 1]
     idx += 2
-    if r_len == 0 or idx + r_len > len(sig):
+    if r_len == 0 or r_len >= 0x80 or idx + r_len > len(sig):
         raise ValueError("Malformed ASN.1 r length")
-    r = int.from_bytes(sig[idx : idx + r_len], "big")
+    r_bytes = sig[idx : idx + r_len]
+    if (r_bytes[0] & 0x80) or (r_len > 1 and r_bytes[0] == 0x00 and not (r_bytes[1] & 0x80)):
+        raise ValueError("Non-canonical ASN.1 DER INTEGER encoding for r")
+    r = int.from_bytes(r_bytes, "big")
     idx += r_len
 
     if idx + 2 > len(sig) or sig[idx] != 0x02:
         raise ValueError("Expected ASN.1 INTEGER for s")
     s_len = sig[idx + 1]
     idx += 2
-    if s_len == 0 or idx + s_len != len(sig):
+    if s_len == 0 or s_len >= 0x80 or idx + s_len != len(sig):
         raise ValueError("Malformed ASN.1 s length")
-    s = int.from_bytes(sig[idx : idx + s_len], "big")
+    s_bytes = sig[idx : idx + s_len]
+    if (s_bytes[0] & 0x80) or (s_len > 1 and s_bytes[0] == 0x00 and not (s_bytes[1] & 0x80)):
+        raise ValueError("Non-canonical ASN.1 DER INTEGER encoding for s")
+    s = int.from_bytes(s_bytes, "big")
     return r, s
 
 
@@ -560,13 +577,23 @@ class PasskeyRegistry:
                     reason="WebAuthn challenge mismatch against parameter-bound commit digest",
                 )
 
+            if client_data.get("crossOrigin") is True:
+                return PasskeyVerificationResult(
+                    verified=False,
+                    credential_id=cred.credential_id,
+                    reason="Cross-origin WebAuthn assertions are not permitted",
+                )
+
             actual_origin = str(client_data.get("origin") or "").strip().lower()
-            allowed_origins: set[str] = set()
-            if expected_origin:
-                allowed_origins.add(expected_origin.strip().lower())
-            if self._expected_origins:
-                allowed_origins |= {o.strip().lower() for o in self._expected_origins}
-            if allowed_origins and actual_origin not in allowed_origins:
+            if self._expected_origins is not None:
+                configured = {o.strip().lower() for o in self._expected_origins}
+                if actual_origin not in configured:
+                    return PasskeyVerificationResult(
+                        verified=False,
+                        credential_id=cred.credential_id,
+                        reason=f"WebAuthn origin mismatch: {actual_origin}",
+                    )
+            if expected_origin is not None and actual_origin != expected_origin.strip().lower():
                 return PasskeyVerificationResult(
                     verified=False,
                     credential_id=cred.credential_id,

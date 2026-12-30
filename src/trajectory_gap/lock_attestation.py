@@ -93,7 +93,12 @@ def _pem_unwrap(pem_text: str) -> bytes:
         for line in pem_text.strip().splitlines()
         if line.strip() and not line.strip().startswith("-----")
     ]
-    return base64.b64decode("".join(lines))
+    if not lines:
+        raise ValueError("Empty PEM payload")
+    try:
+        return base64.b64decode("".join(lines), validate=True)
+    except Exception as exc:  # noqa: BLE001
+        raise ValueError(f"Invalid PEM base64 encoding: {exc}") from exc
 
 
 def encode_p256_public_pem(public_key_sec1: bytes) -> str:
@@ -369,6 +374,12 @@ def verify_mcp_lock_attestation(
             lock_overall_sha256=lock_doc.overall_sha256,
             issues=(f"invalid_dsse_payload:{exc}",),
         )
+    if not isinstance(statement, dict):
+        return AttestationVerificationResult(
+            verified=False,
+            lock_overall_sha256=lock_doc.overall_sha256,
+            issues=("invalid_dsse_payload:statement_must_be_json_object",),
+        )
 
     pae_bytes = dsse_pae(attestation.payloadType, payload_bytes)
     matched_keyid: str | None = None
@@ -395,31 +406,47 @@ def verify_mcp_lock_attestation(
 
     subjects = statement.get("subject")
     subject_sha: str | None = None
-    if not isinstance(subjects, list) or not subjects:
+    if not isinstance(subjects, list) or len(subjects) != 1 or not isinstance(subjects[0], dict):
         issues.append("missing_in_toto_subject")
     else:
-        subject_sha = str((subjects[0].get("digest") or {}).get("sha256") or "")
-        if not hmac.compare_digest(subject_sha, lock_doc.overall_sha256):
+        subj_digest = subjects[0].get("digest")
+        if not isinstance(subj_digest, dict):
             issues.append("attested_subject_sha256_mismatch")
+        else:
+            subject_sha = str(subj_digest.get("sha256") or "")
+            if not hmac.compare_digest(subject_sha, lock_doc.overall_sha256):
+                issues.append("attested_subject_sha256_mismatch")
 
     # 4. Cross-check every server digest in predicate.buildDefinition.resolvedDependencies
-    deps = (
-        (statement.get("predicate") or {})
-        .get("buildDefinition", {})
-        .get("resolvedDependencies", [])
-    )
+    predicate_obj = statement.get("predicate")
+    build_def = predicate_obj.get("buildDefinition") if isinstance(predicate_obj, dict) else None
+    deps = build_def.get("resolvedDependencies") if isinstance(build_def, dict) else None
     dep_map: dict[str, dict[str, Any]] = {}
+    duplicate_dep = False
     if isinstance(deps, list):
         for item in deps:
             if isinstance(item, dict) and isinstance(item.get("name"), str):
-                dep_map[item["name"]] = item
+                dep_name = item["name"]
+                if dep_name in dep_map:
+                    duplicate_dep = True
+                dep_map[dep_name] = item
+    if duplicate_dep:
+        issues.append("duplicate_attested_server_dependency")
     if set(dep_map.keys()) != set(lock_doc.servers.keys()):
         issues.append("attested_server_set_mismatch")
     else:
         for sid, entry in sorted(lock_doc.servers.items()):
-            att_sha = str((dep_map[sid].get("digest") or {}).get("sha256") or "")
+            dep_digest = dep_map[sid].get("digest")
+            if not isinstance(dep_digest, dict):
+                issues.append(f"attested_server_digest_mismatch:{sid}")
+                continue
+            att_sha = str(dep_digest.get("sha256") or "")
             if not hmac.compare_digest(att_sha, entry.entry_sha256):
                 issues.append(f"attested_server_digest_mismatch:{sid}")
+            if entry.tools_sha256 is not None:
+                att_tools_sha = str(dep_digest.get("tools_sha256") or "")
+                if att_tools_sha and not hmac.compare_digest(att_tools_sha, entry.tools_sha256):
+                    issues.append(f"attested_server_tools_digest_mismatch:{sid}")
 
     return AttestationVerificationResult(
         verified=(len(issues) == 0),

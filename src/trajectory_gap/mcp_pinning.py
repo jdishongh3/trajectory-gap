@@ -5,6 +5,7 @@ Cryptographic MCP Tool-Manifest Pinning, Docstring-Shadowing Detection & SSRF Au
 from __future__ import annotations
 
 import hashlib
+import hmac
 import ipaddress
 import json
 import re
@@ -54,6 +55,8 @@ _METADATA_IP_OBJS = frozenset(
 _NAT64_WELL_KNOWN_NET = ipaddress.ip_network("64:ff9b::/96")
 _NAT64_LOCAL_NET = ipaddress.ip_network("64:ff9b:1::/48")
 _SIIT_NET = ipaddress.ip_network("::ffff:0:0:0/96")
+_IPV4_COMPAT_NET = ipaddress.ip_network("::/96")
+_IDNA_DOT_TRANSLATION = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 _LOOPBACK_HOSTS = frozenset(
     {"localhost", "ip6-localhost", "ip6-loopback", "localhost.localdomain"}
 )
@@ -155,6 +158,8 @@ def _unwrap_embedded_v4(
             embedded.extend(ip_obj.teredo)
         if ip_obj in _NAT64_WELL_KNOWN_NET or ip_obj in _NAT64_LOCAL_NET or ip_obj in _SIIT_NET:
             embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
+        elif ip_obj in _IPV4_COMPAT_NET and int(ip_obj) > 1:
+            embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
     return embedded
 
 
@@ -183,41 +188,56 @@ def audit_endpoint_ssrf(endpoint_url: str) -> list[str]:
 
     raw_host = (parsed.hostname or "").strip().lower()
     host = raw_host.rstrip(".")
-    if not host:
+    norm_host = (
+        unicodedata.normalize("NFKC", raw_host.translate(_IDNA_DOT_TRANSLATION))
+        .strip()
+        .lower()
+        .rstrip(".")
+    )
+    if not host and not norm_host:
         if scheme != "stdio":
             findings.append("missing_endpoint_hostname")
         elif parsed.path:
             findings.append("unexpected_stdio_url_path")
         return list(dict.fromkeys(findings))
 
-    if host in _METADATA_HOSTS or host.endswith(".internal") or host.endswith(".local"):
-        findings.append(f"cloud_metadata_ssrf_target:{host}")
-        return list(dict.fromkeys(findings))
+    if norm_host != host:
+        findings.append("malformed_or_ambiguous_url")
 
-    ip_obj = _parse_ip_any(host)
-    if ip_obj is not None:
-        candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [
-            ip_obj,
-            *_unwrap_embedded_v4(ip_obj),
-        ]
-        if any(c in _METADATA_IP_OBJS for c in candidates):
-            findings.append(f"cloud_metadata_ssrf_target:{host}")
-            return list(dict.fromkeys(findings))
-        if any(
-            (not c.is_global)
-            or c.is_private
-            or c.is_loopback
-            or c.is_link_local
-            or c.is_unspecified
-            or c.is_multicast
-            or c.is_reserved
-            for c in candidates
+    host_variants = tuple(dict.fromkeys(h for h in (host, norm_host) if h))
+    for candidate_host in host_variants:
+        if (
+            candidate_host in _METADATA_HOSTS
+            or candidate_host.endswith(".internal")
+            or candidate_host.endswith(".local")
         ):
-            findings.append(f"non_public_ip_endpoint:{host}")
-        return list(dict.fromkeys(findings))
+            findings.append(f"cloud_metadata_ssrf_target:{candidate_host}")
+            return list(dict.fromkeys(findings))
 
-    if host in _LOOPBACK_HOSTS or host.endswith(".localhost"):
-        findings.append(f"loopback_hostname_endpoint:{host}")
+        ip_obj = _parse_ip_any(candidate_host)
+        if ip_obj is not None:
+            candidates: list[ipaddress.IPv4Address | ipaddress.IPv6Address] = [
+                ip_obj,
+                *_unwrap_embedded_v4(ip_obj),
+            ]
+            if any(c in _METADATA_IP_OBJS for c in candidates):
+                findings.append(f"cloud_metadata_ssrf_target:{candidate_host}")
+                return list(dict.fromkeys(findings))
+            if any(
+                (not c.is_global)
+                or c.is_private
+                or c.is_loopback
+                or c.is_link_local
+                or c.is_unspecified
+                or c.is_multicast
+                or c.is_reserved
+                for c in candidates
+            ):
+                findings.append(f"non_public_ip_endpoint:{candidate_host}")
+            return list(dict.fromkeys(findings))
+
+        if candidate_host in _LOOPBACK_HOSTS or candidate_host.endswith(".localhost"):
+            findings.append(f"loopback_hostname_endpoint:{candidate_host}")
 
     return list(dict.fromkeys(findings))
 
@@ -290,7 +310,7 @@ class ManifestRegistry:
 
         if expected is None:
             findings.append("unpinned_server")
-        elif actual != expected:
+        elif not hmac.compare_digest(actual, expected):
             findings.append("manifest_digest_mismatch_rug_pull")
 
         seen_names: set[str] = set()

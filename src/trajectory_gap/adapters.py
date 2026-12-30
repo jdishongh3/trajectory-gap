@@ -365,19 +365,27 @@ class TrajectoryGuard:
 
         # Stage new out-of-band Commit Relay proposal (also fires signed webhooks if configured)
         staged_id = action_id or f"act-{secrets.token_hex(6)}"
-        staged = self._relay.submit_proposal(
-            action_id=staged_id,
-            tool_name=tool_name,
-            parameters=effective_params,
-            tier=eff_tier,
-            target_plane=target_plane,
-            tainted=bool(tainted),
-            taint_source_summary=taint_source,
-            required_approvals=eff_req_approvals,
-            require_passkey=eff_req_passkey,
-            required_roles=eff_req_roles,
-            tenant_id=self._tenant_id,
-        )
+        try:
+            staged = self._relay.submit_proposal(
+                action_id=staged_id,
+                tool_name=tool_name,
+                parameters=effective_params,
+                tier=eff_tier,
+                target_plane=target_plane,
+                tainted=bool(tainted),
+                taint_source_summary=taint_source,
+                required_approvals=eff_req_approvals,
+                require_passkey=eff_req_passkey,
+                required_roles=eff_req_roles,
+                tenant_id=self._tenant_id,
+            )
+        except FileExistsError as exc:
+            raise PolicyDeniedError(
+                tool_name,
+                str(exc),
+                rule_id=policy_rule_id,
+                action_id=staged_id,
+            ) from exc
         if staged.status == "REJECTED":
             raise PolicyDeniedError(
                 tool_name,

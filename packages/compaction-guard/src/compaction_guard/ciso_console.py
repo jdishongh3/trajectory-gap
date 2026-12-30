@@ -80,17 +80,18 @@ class CisoApprovalConsole:
         operator_id: str = "ciso@trajectorygate.io",
         ttl_seconds: int = 120,
     ) -> str:
-        item = self.queue.get(request_id)
-        if item is None:
-            raise KeyError(f"Unknown Tier-3 request: {request_id}")
-        if ttl_seconds <= 0:
-            raise ValueError("ttl_seconds must be positive")
-        exp_ns = time.time_ns() + ttl_seconds * 1_000_000_000
-        token = self.sign_direct(item.tool_name, item.args_sha256, operator_id=operator_id, exp_ns=exp_ns)
-        item.status = "APPROVED"
-        item.operator_id = operator_id
-        item.approval_token = token
-        return token
+        if isinstance(ttl_seconds, bool) or not isinstance(ttl_seconds, int) or ttl_seconds <= 0:
+            raise ValueError("ttl_seconds must be a positive integer")
+        with self.queue._lock:
+            item = self.queue._items.get(request_id)
+            if item is None:
+                raise KeyError(f"Unknown Tier-3 request: {request_id}")
+            exp_ns = time.time_ns() + ttl_seconds * 1_000_000_000
+            token = self.sign_direct(item.tool_name, item.args_sha256, operator_id=operator_id, exp_ns=exp_ns)
+            item.status = "APPROVED"
+            item.operator_id = operator_id
+            item.approval_token = token
+            return token
 
     def sign_direct(
         self,
@@ -129,10 +130,9 @@ class CisoApprovalConsole:
         operator_id, exp_str, nonce, sig = parts
         if not operator_id or not nonce or len(sig) != 64:
             return False, "invalid_ciso_quorum_signature", "", 0, ""
-        try:
-            exp_ns = int(exp_str)
-        except ValueError:
+        if not (exp_str.isascii() and exp_str.isdigit()):
             return False, "invalid_ciso_quorum_signature", "", 0, ""
+        exp_ns = int(exp_str)
         if now_ns > exp_ns:
             return False, "ciso_approval_token_expired", operator_id, exp_ns, nonce
 
@@ -194,11 +194,12 @@ class CisoApprovalConsole:
             )
             if not ok:
                 return False, reason
-            if operator_id in seen_operators:
+            op_norm = operator_id.strip().lower()
+            if op_norm in seen_operators:
                 return False, f"sod_duplicate_operator_blocked:{operator_id}"
             if sig in seen_sigs:
                 return False, "ciso_approval_replay_blocked"
-            seen_operators.add(operator_id)
+            seen_operators.add(op_norm)
             seen_sigs.add(sig)
             parsed.append((operator_id, exp_ns, sig))
 

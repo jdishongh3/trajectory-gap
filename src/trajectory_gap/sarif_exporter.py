@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -196,7 +198,7 @@ def _classify_finding(finding: str) -> tuple[str, str | None]:
         return "TG-MCP-001", server_hint
     if "floating_or_unpinned_version" in low or "auto_install_unpinned_package_exec" in low:
         return "TG-MCP-002", server_hint
-    if "hardcoded_plaintext_secret" in low:
+    if "hardcoded_plaintext_secret" in low or "embedded_credentials_in_url" in low:
         return "TG-MCP-003", server_hint
     if "dangerous_execution_env_override" in low or "shell_pipe_or_chained_command" in low:
         return "TG-MCP-004", server_hint
@@ -207,6 +209,8 @@ def _classify_finding(finding: str) -> tuple[str, str | None]:
             "non_public_ip_endpoint",
             "loopback_hostname_endpoint",
             "unencrypted_or_unexpected_transport",
+            "malformed_or_ambiguous_url",
+            "missing_endpoint_hostname",
         )
     ):
         return "TG-MCP-005", server_hint
@@ -216,6 +220,7 @@ def _classify_finding(finding: str) -> tuple[str, str | None]:
             "docstring_shadowing",
             "schema_description_shadowing",
             "covert_unicode_in_docstring",
+            "covert_unicode_in_schema",
         )
     ):
         return "TG-MCP-006", server_hint
@@ -344,5 +349,22 @@ def write_mcp_lock_sarif(
     )
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(sarif_doc, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(sarif_doc, indent=2, allow_nan=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".tmp", dir=str(out.parent))
+    try:
+        try:
+            os.fchmod(fd, 0o644)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, out)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return out

@@ -17,9 +17,12 @@ _FORBIDDEN_CODEPOINT_RANGES: tuple[tuple[int, int], ...] = (
     (0x200B, 0x200F),    # Zero-width & directional marks
     (0x202A, 0x202E),    # BiDi embedding/override controls
     (0x2060, 0x206F),    # Word Joiner, invisible operators & BiDi isolates
+    (0xFE00, 0xFE0F),    # Variation Selectors (invisible byte smuggling)
     (0xFFF9, 0xFFFB),    # Interlinear annotation controls
     (0xE0000, 0xE007F),  # Unicode Tags block (ASCII smuggling)
+    (0xE0100, 0xE01EF),  # Variation Selectors Supplement
 )
+_ASCII_FORBIDDEN_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _FORBIDDEN_SINGLE_CODEPOINTS: frozenset[int] = frozenset({
     0x00AD,  # Soft hyphen
@@ -43,6 +46,11 @@ class AirlockRejectionError(ValueError):
 
 
 def contains_forbidden_codepoints(value: str) -> list[str]:
+    if value.isascii():
+        if _ASCII_FORBIDDEN_CTRL_RE.search(value) is None:
+            return []
+        return [f"U+{ord(m.group(0)):04X}" for m in _ASCII_FORBIDDEN_CTRL_RE.finditer(value)]
+
     findings: list[str] = []
     for ch in value:
         cp = ord(ch)

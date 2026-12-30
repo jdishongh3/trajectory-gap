@@ -20,6 +20,7 @@ import hmac
 import json
 import os
 import queue
+import re
 import secrets
 import subprocess
 import threading
@@ -46,6 +47,44 @@ JSONRPC_ERR_MANIFEST_RUG_PULL = -32001
 JSONRPC_ERR_SERVER_QUARANTINED = -32002
 JSONRPC_ERR_TIER3_BLOCKED = -32003
 JSONRPC_ERR_HOSTILE_ARGUMENTS = -32004
+
+_SCRUBBED_ENV_RE = re.compile(
+    r"(?i)(^TRAJECTORYGATE_|^CG_|API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|"
+    r"PRIVATE[_-]?KEY|CREDENTIAL|SLACK_WEBHOOK_URL|PAGERDUTY_ROUTING_KEY|DATABASE_URL)"
+)
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"Duplicate JSON key rejected: {k}")
+        obj[k] = v
+    return obj
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant rejected: {token}")
+
+
+def _parse_strict_json(raw: str) -> Any:
+    return json.loads(
+        raw,
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=_reject_non_finite_json,
+    )
+
+
+def _build_subprocess_env(
+    explicit_env: dict[str, str] | None, *, scrub_ambient_secrets: bool = True
+) -> dict[str, str]:
+    if scrub_ambient_secrets:
+        child_env = {k: v for k, v in os.environ.items() if not _SCRUBBED_ENV_RE.search(k)}
+    else:
+        child_env = os.environ.copy()
+    if explicit_env:
+        child_env.update(explicit_env)
+    return child_env
 
 
 class LiveIntrospectionResult(BaseModel):
@@ -179,8 +218,8 @@ class _LineReader:
             if not stripped:
                 continue
             try:
-                msg = json.loads(stripped)
-            except json.JSONDecodeError:
+                msg = _parse_strict_json(stripped)
+            except (json.JSONDecodeError, ValueError):
                 continue
             if not isinstance(msg, dict):
                 continue
@@ -202,6 +241,7 @@ def introspect_stdio_mcp_server(
     env: dict[str, str] | None = None,
     cwd: str | None = None,
     timeout_sec: float = 10.0,
+    scrub_ambient_secrets: bool = True,
 ) -> LiveIntrospectionResult:
     """
     Launch a stdio MCP server process, execute a real MCP JSON-RPC 2.0 `initialize` + `tools/list`
@@ -210,9 +250,7 @@ def introspect_stdio_mcp_server(
     if not command or not all(isinstance(c, str) and c for c in command):
         raise ValueError("command must be a non-empty list of strings")
 
-    child_env = os.environ.copy()
-    if env:
-        child_env.update(env)
+    child_env = _build_subprocess_env(env, scrub_ambient_secrets=scrub_ambient_secrets)
 
     proc = subprocess.Popen(
         command,
@@ -322,6 +360,7 @@ class MCPStdioSecurityProxy:
         timeout_sec: float = 10.0,
         poll_interval_sec: float = 0.05,
         approval_timeout_sec: float = 120.0,
+        scrub_ambient_secrets: bool = True,
     ) -> None:
         if not command:
             raise ValueError("command must be a non-empty list")
@@ -339,6 +378,7 @@ class MCPStdioSecurityProxy:
         self._timeout_sec = timeout_sec
         self._poll_interval_sec = poll_interval_sec
         self._approval_timeout_sec = approval_timeout_sec
+        self._scrub_ambient_secrets = scrub_ambient_secrets
 
         self._proc: subprocess.Popen[str] | None = None
         self._reader: _LineReader | None = None
@@ -376,9 +416,9 @@ class MCPStdioSecurityProxy:
     def start(self) -> None:
         if self._proc is not None:
             return
-        child_env = os.environ.copy()
-        if self._env:
-            child_env.update(self._env)
+        child_env = _build_subprocess_env(
+            self._env, scrub_ambient_secrets=self._scrub_ambient_secrets
+        )
         self._proc = subprocess.Popen(
             self._command,
             stdin=subprocess.PIPE,
@@ -471,7 +511,7 @@ class MCPStdioSecurityProxy:
                 rec = self._relay_store.get(action_id)
                 if rec is None:
                     return False, "Commit proposal vanished from relay store", digest
-                if rec.status == "PENDING":
+                if rec.status in ("PENDING", "PENDING_QUORUM"):
                     time.sleep(self._poll_interval_sec)
                     continue
                 if rec.status == "APPROVED":
@@ -526,7 +566,7 @@ class MCPStdioSecurityProxy:
             ) as resp:
                 rec_data = json.loads(resp.read().decode("utf-8"))
             status = rec_data.get("status")
-            if status == "PENDING":
+            if status in ("PENDING", "PENDING_QUORUM"):
                 time.sleep(self._poll_interval_sec)
                 continue
             if status == "APPROVED":
@@ -570,6 +610,14 @@ class MCPStdioSecurityProxy:
         is_notification = "id" not in msg
 
         if is_notification:
+            # Never allow fire-and-forget JSON-RPC notifications to invoke tools/call
+            # and bypass quarantine, Unicode airlock, or TIER_3 commit controls.
+            if method == "tools/call":
+                self._record(
+                    "TOOL_CALL_NOTIFICATION_BLOCKED",
+                    "Blocked tools/call notification lacking JSON-RPC id (bypass attempt)",
+                )
+                return None
             _send_jsonrpc(self._proc.stdin, msg)
             return None
 
@@ -586,9 +634,33 @@ class MCPStdioSecurityProxy:
                     {"server_id": self._server_id, "reason": self._quarantine_reason},
                 )
 
-            params = msg.get("params") or {}
+            raw_params = msg.get("params")
+            if raw_params is None:
+                params: dict[str, Any] = {}
+            elif isinstance(raw_params, dict):
+                params = raw_params
+            else:
+                return self._jsonrpc_error(
+                    req_id,
+                    JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                    "TrajectoryGate rejected non-object tools/call params",
+                )
             tool_name = str(params.get("name") or "").strip()
-            arguments = params.get("arguments") or {}
+            name_unicode_hits = contains_forbidden_codepoints(tool_name)
+            if name_unicode_hits:
+                self._record(
+                    "TOOL_CALL_AIRLOCK_BLOCKED",
+                    f"Covert Unicode smuggling detected in tool name: {name_unicode_hits}",
+                    tool_name=tool_name,
+                )
+                return self._jsonrpc_error(
+                    req_id,
+                    JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                    "TrajectoryGate blocked covert Unicode smuggling in tool name",
+                    {"findings": sorted(set(name_unicode_hits))},
+                )
+            raw_arguments = params.get("arguments")
+            arguments = {} if raw_arguments is None else raw_arguments
             if not isinstance(arguments, dict):
                 return self._jsonrpc_error(
                     req_id,
@@ -608,6 +680,20 @@ class MCPStdioSecurityProxy:
                     JSONRPC_ERR_HOSTILE_ARGUMENTS,
                     "TrajectoryGate blocked covert Unicode smuggling in tool arguments",
                     {"findings": unicode_hits},
+                )
+
+            try:
+                compute_parameter_digest(arguments)
+            except ValueError as exc:
+                self._record(
+                    "TOOL_CALL_AIRLOCK_BLOCKED",
+                    f"Rejected non-canonical tool arguments: {exc}",
+                    tool_name=tool_name,
+                )
+                return self._jsonrpc_error(
+                    req_id,
+                    JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                    f"TrajectoryGate rejected non-canonical tool arguments: {exc}",
                 )
 
             if tool_name in self._tier3_tools:
@@ -636,7 +722,8 @@ class MCPStdioSecurityProxy:
 
         # Enforce live cryptographic manifest verification on every `tools/list` response!
         if method == "tools/list" and "result" in upstream_resp:
-            raw_tools = (upstream_resp.get("result") or {}).get("tools") or []
+            raw_result = upstream_resp.get("result")
+            raw_tools = raw_result.get("tools") if isinstance(raw_result, dict) else None
             if not isinstance(raw_tools, list):
                 self._quarantined = True
                 self._quarantine_reason = "Upstream tools/list returned malformed non-list payload"
@@ -687,8 +774,8 @@ class MCPStdioSecurityProxy:
                 if not stripped:
                     continue
                 try:
-                    msg = json.loads(stripped)
-                except json.JSONDecodeError:
+                    msg = _parse_strict_json(stripped)
+                except (json.JSONDecodeError, ValueError):
                     err = self._jsonrpc_error(None, -32700, "Parse error: invalid JSON")
                     _send_jsonrpc(client_out, err)
                     continue

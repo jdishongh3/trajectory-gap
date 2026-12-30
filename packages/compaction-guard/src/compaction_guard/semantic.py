@@ -47,9 +47,12 @@ _FORBIDDEN_CODEPOINT_RANGES: tuple[tuple[int, int], ...] = (
     (0x200B, 0x200F),    # Zero-width & directional marks
     (0x202A, 0x202E),    # BiDi embedding/override controls
     (0x2060, 0x206F),    # Word Joiner, invisible operators & BiDi isolates
+    (0xFE00, 0xFE0F),    # Variation Selectors (invisible byte smuggling)
     (0xFFF9, 0xFFFB),    # Interlinear annotation controls
     (0xE0000, 0xE007F),  # Unicode Tags block (ASCII smuggling)
+    (0xE0100, 0xE01EF),  # Variation Selectors Supplement
 )
+_ASCII_FORBIDDEN_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _FORBIDDEN_SINGLE_CODEPOINTS: frozenset[int] = frozenset({
     0x00AD,  # Soft hyphen
@@ -68,6 +71,8 @@ _METADATA_IP_OBJS = frozenset({
 _NAT64_WELL_KNOWN_NET = ipaddress.ip_network("64:ff9b::/96")
 _NAT64_LOCAL_NET = ipaddress.ip_network("64:ff9b:1::/48")
 _SIIT_NET = ipaddress.ip_network("::ffff:0:0:0/96")
+_IPV4_COMPAT_NET = ipaddress.ip_network("::/96")
+_IDNA_DOT_TRANSLATION = str.maketrans({"\u3002": ".", "\uff0e": ".", "\uff61": "."})
 _LOOPBACK_HOSTS = frozenset({"localhost", "ip6-localhost", "ip6-loopback", "localhost.localdomain"})
 _METADATA_HOSTS = frozenset({"metadata.google.internal", "metadata", "instance-data"})
 _URL_KEY_SUBSTRINGS = ("url", "uri", "endpoint", "webhook", "callback", "href", "redirect")
@@ -75,6 +80,8 @@ _URL_SCHEME_RE = re.compile(r"^(?:https?|ftp|file|gopher|dict|ldap|ldaps)://", r
 
 
 def _contains_confusable_control_or_homoglyph(value: str) -> bool:
+    if value.isascii():
+        return _ASCII_FORBIDDEN_CTRL_RE.search(value) is not None
     for ch in value:
         cp = ord(ch)
         cat = unicodedata.category(ch)
@@ -115,6 +122,8 @@ def _unwrap_embedded_v4(
             embedded.extend(ip_obj.teredo)
         if ip_obj in _NAT64_WELL_KNOWN_NET or ip_obj in _NAT64_LOCAL_NET or ip_obj in _SIIT_NET:
             embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
+        elif ip_obj in _IPV4_COMPAT_NET and int(ip_obj) > 1:
+            embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
     return embedded
 
 
@@ -135,9 +144,19 @@ def _is_ssrf_url(raw_url: str) -> str | None:
     if parsed.username is not None or parsed.password is not None:
         return "embedded_credentials_in_url"
 
-    host = (parsed.hostname or "").lower().strip("[]").rstrip(".")
-    if not host:
+    raw_host = (parsed.hostname or "").lower().strip("[]")
+    host = raw_host.rstrip(".")
+    norm_host = (
+        unicodedata.normalize("NFKC", raw_host.translate(_IDNA_DOT_TRANSLATION))
+        .strip()
+        .lower()
+        .rstrip(".")
+    )
+    if not host and not norm_host:
         return "empty_url_hostname"
+
+    if norm_host != host:
+        return "malformed_or_ambiguous_url"
 
     if host in _METADATA_HOSTS or host.endswith((".internal", ".local")):
         return f"blocked_internal_hostname:{host}"

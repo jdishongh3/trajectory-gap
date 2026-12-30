@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import copy
 import json
+import logging
 import os
 import signal
 import time
@@ -14,8 +16,18 @@ from typing import Any, cast
 
 from ._version import __version__
 from .observability import HashChainedAuditLog
-from .policy_gate import canonical_json
+from .policy_gate import canonical_json, parse_strict_json
 from .sidecar import _MAX_WIRE_LINE_BYTES, DispatchLease
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _write_json_line_safe(writer: asyncio.StreamWriter, payload: dict[str, Any]) -> None:
+    try:
+        writer.write(canonical_json(payload) + b"\n")
+        await writer.drain()
+    except OSError as exc:
+        _LOGGER.debug("Executor client disconnected before response flush: %s", exc)
 
 
 class SandboxedToolExecutor:
@@ -48,14 +60,18 @@ class SandboxedToolExecutor:
         return {k: os.environ[k] for k in safe_keys if k in os.environ}
 
     async def start(self) -> None:
-        if self.socket_path.exists():
+        if self.socket_path.is_symlink() or self.socket_path.exists():
             self.socket_path.unlink()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
-        self._server = await asyncio.start_unix_server(
-            self._handle_client,
-            path=str(self.socket_path),
-            limit=_MAX_WIRE_LINE_BYTES,
-        )
+        old_umask = os.umask(0o177)
+        try:
+            self._server = await asyncio.start_unix_server(
+                self._handle_client,
+                path=str(self.socket_path),
+                limit=_MAX_WIRE_LINE_BYTES,
+            )
+        finally:
+            os.umask(old_umask)
         os.chmod(self.socket_path, 0o600)
 
     async def stop(self) -> None:
@@ -74,7 +90,7 @@ class SandboxedToolExecutor:
             if len(raw_line) > _MAX_WIRE_LINE_BYTES:
                 resp: dict[str, Any] = {"executed": False, "reason": "executor_payload_too_large"}
             else:
-                req = json.loads(raw_line.decode("utf-8"))
+                req = parse_strict_json(raw_line.decode("utf-8"))
                 if not isinstance(req, dict):
                     resp = {"executed": False, "reason": "executor_request_must_be_object"}
                 elif req.get("action") == "health":
@@ -97,20 +113,21 @@ class SandboxedToolExecutor:
                         else:
                             resp = await self._verify_burn_and_run(tool_name, args, lease)
 
-            writer.write(canonical_json(resp) + b"\n")
-            await writer.drain()
+            await _write_json_line_safe(writer, resp)
         except asyncio.LimitOverrunError:
-            writer.write(canonical_json({"executed": False, "reason": "executor_payload_too_large"}) + b"\n")
-            await writer.drain()
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            writer.write(canonical_json({"executed": False, "reason": "executor_malformed_json"}) + b"\n")
-            await writer.drain()
+            await _write_json_line_safe(writer, {"executed": False, "reason": "executor_payload_too_large"})
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
+            await _write_json_line_safe(writer, {"executed": False, "reason": "executor_malformed_json"})
         except Exception as exc:  # noqa: BLE001
-            writer.write(canonical_json({"executed": False, "reason": f"executor_error:{type(exc).__name__}"}) + b"\n")
-            await writer.drain()
+            await _write_json_line_safe(
+                writer, {"executed": False, "reason": f"executor_error:{type(exc).__name__}"}
+            )
         finally:
             writer.close()
-            await writer.wait_closed()
+            try:
+                await writer.wait_closed()
+            except OSError as exc:
+                _LOGGER.debug("Executor socket close error: %s", exc)
 
     async def _verify_burn_and_run(self, tool_name: str, args: dict[str, Any], lease: DispatchLease) -> dict[str, Any]:
         ok, reason = lease.verify(self._lease_secret, expected_tool=tool_name, actual_args=args)
@@ -119,8 +136,11 @@ class SandboxedToolExecutor:
             return {"executed": False, "reason": reason}
 
         # Atomic single-use nonce burn with bounded expired-nonce pruning (100% replay-safe)
-        now_ns = time.time_ns()
         async with self._nonce_lock:
+            now_ns = time.time_ns()
+            if now_ns > lease.expires_at_ns:
+                self._record_audit(tool_name, lease, False, "dispatch_lease_expired")
+                return {"executed": False, "reason": "dispatch_lease_expired"}
             expired_nonces = [n for n, exp in self._consumed_nonces.items() if now_ns > exp]
             for n in expired_nonces:
                 del self._consumed_nonces[n]
@@ -134,7 +154,7 @@ class SandboxedToolExecutor:
             self._record_audit(tool_name, lease, False, f"unregistered_tool:{tool_name}")
             return {"executed": False, "reason": f"unregistered_tool:{tool_name}"}
 
-        result = handler(args)
+        result = handler(copy.deepcopy(args))
         self._record_audit(tool_name, lease, True, "executed_with_burned_lease")
         return {"executed": True, "reason": "ok", "lease_id": lease.lease_id, "result": result}
 

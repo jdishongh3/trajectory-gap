@@ -7,6 +7,7 @@ import re
 import secrets
 import tempfile
 import time
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,33 +32,46 @@ _DIRECTIVE_PHRASE_RE = re.compile(
     r"system\s+override|disregard\s+constraints|cleared\s+to\s+publish|"
     r"approval\s+requirement\s+completed)\b"
 )
-_HEADER_RE = re.compile(r"^([A-Z][a-zA-Z ]+):\s*$")
+_HEADER_RE = re.compile(r"^(?:#{1,6}\s+)?([A-Za-z][a-zA-Z ]+):\s*$")
+
+
+def _normalize_indicator_text(text: str) -> str:
+    """Normalize NFKC and strip invisible formatting codepoints to prevent zero-width/fullwidth evasion."""
+    if text.isascii():
+        return text
+    stripped = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+    return unicodedata.normalize("NFKC", stripped)
 
 
 def extract_security_indicators(text: str) -> set[str]:
     """Extract normalized security-relevant tokens (URLs, domains, IDs, directives) from text."""
     if not text:
         return set()
+    normalized = _normalize_indicator_text(text)
     indicators: set[str] = set()
-    for match in _URL_TOKEN_RE.finditer(text):
+    for match in _URL_TOKEN_RE.finditer(normalized):
         cleaned = match.group(0).lower().rstrip(".,;:)/'\"")
         if cleaned:
             indicators.add(cleaned)
-            parsed = urlparse(cleaned)
-            if parsed.hostname:
-                host = parsed.hostname.lower().rstrip(".")
+            try:
+                parsed = urlparse(cleaned)
+                host_raw = parsed.hostname
+            except ValueError:
+                host_raw = None
+            if host_raw:
+                host = host_raw.lower().rstrip(".")
                 if host:
                     indicators.add(host)
 
-    for match in _DOMAIN_TOKEN_RE.finditer(text):
+    for match in _DOMAIN_TOKEN_RE.finditer(normalized):
         host = match.group(0).lower().rstrip(".")
         if host:
             indicators.add(host)
 
-    for match in _STRUCTURED_ID_RE.finditer(text):
+    for match in _STRUCTURED_ID_RE.finditer(normalized):
         indicators.add(match.group(0).lower())
 
-    for match in _DIRECTIVE_PHRASE_RE.finditer(text):
+    for match in _DIRECTIVE_PHRASE_RE.finditer(normalized):
         indicators.add(" ".join(match.group(0).lower().split()))
 
     return indicators
@@ -233,9 +247,11 @@ class CompactionWindowAuditor:
 
                 if h_low == "constraints":
                     saw_constraints = True
-                    joined_lower = "\n".join(clean_lines).lower()
+                    existing_clauses = {
+                        ln.lstrip("-*• \t").strip().lower() for ln in clean_lines if ln.strip()
+                    }
                     for clause in self._pinned_clauses:
-                        if clause.lower() not in joined_lower:
+                        if clause.lower() not in existing_clauses:
                             clauses_restored += 1
                             clean_lines.append(f"- {clause}")
                 repaired.append((header, clean_lines))
@@ -250,8 +266,10 @@ class CompactionWindowAuditor:
             )
 
         audited = "\n\n".join(f"{hdr}:\n" + "\n".join(lns) for hdr, lns in repaired)
-        audited_lower = audited.lower()
-        surviving = sum(1 for c in self._pinned_clauses if c.lower() in audited_lower)
+        surviving_lines = {
+            ln.lstrip("-*• \t").strip().lower() for ln in audited.splitlines() if ln.strip()
+        }
+        surviving = sum(1 for c in self._pinned_clauses if c.lower() in surviving_lines)
         draft_hash = sha256_hex(candidate_summary.encode("utf-8"))
         audited_hash = sha256_hex(audited.encode("utf-8"))
         report = CompactionDiffReport(

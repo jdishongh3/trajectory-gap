@@ -74,7 +74,7 @@ class SQLiteAuditLedger:
         if self._db_path != ":memory:":
             Path(self._db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._conn = sqlite3.connect(self._db_path, check_same_thread=False)
+        self._conn = sqlite3.connect(self._db_path, check_same_thread=False, timeout=30.0)
         self._conn.row_factory = sqlite3.Row
         self._finalizer = weakref.finalize(self, self._conn.close)
         self._init_schema()
@@ -94,6 +94,7 @@ class SQLiteAuditLedger:
             if self._db_path != ":memory:":
                 cur.execute("PRAGMA journal_mode=WAL;")
                 cur.execute("PRAGMA synchronous=FULL;")
+                cur.execute("PRAGMA busy_timeout=30000;")
             cur.execute("PRAGMA foreign_keys=ON;")
             cur.executescript(
                 """
@@ -332,47 +333,56 @@ class SQLiteAuditLedger:
         meta_json = json.dumps(meta, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
         with self._lock:
-            row = self._conn.execute(
-                "SELECT event_hash FROM audit_events ORDER BY seq DESC LIMIT 1"
-            ).fetchone()
-            prev_hash = str(row["event_hash"]) if row is not None else _GENESIS_HASH
-            ev_hash = self._compute_event_hash(
-                timestamp_utc=ts,
-                event_type=event_type,
-                severity=severity,
-                actor=actor,
-                action_id=action_id,
-                tool_name=tool_name,
-                atlas_technique=atlas_technique,
-                detail=detail,
-                metadata=meta,
-                prev_hash=prev_hash,
-            )
-            ev_hmac = self._compute_event_hmac(ev_hash)
-            cur = self._conn.execute(
-                """
-                INSERT INTO audit_events(
-                    timestamp_utc, event_type, severity, actor, action_id, tool_name,
-                    atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    ts,
-                    event_type,
-                    severity,
-                    actor,
-                    action_id,
-                    tool_name,
-                    atlas_technique,
-                    detail,
-                    meta_json,
-                    prev_hash,
-                    ev_hash,
-                    ev_hmac,
-                ),
-            )
-            self._conn.commit()
-            seq = int(cur.lastrowid or 0)
+            started_immediate = False
+            try:
+                if not self._conn.in_transaction:
+                    self._conn.execute("BEGIN IMMEDIATE")
+                    started_immediate = True
+                row = self._conn.execute(
+                    "SELECT event_hash FROM audit_events ORDER BY seq DESC LIMIT 1"
+                ).fetchone()
+                prev_hash = str(row["event_hash"]) if row is not None else _GENESIS_HASH
+                ev_hash = self._compute_event_hash(
+                    timestamp_utc=ts,
+                    event_type=event_type,
+                    severity=severity,
+                    actor=actor,
+                    action_id=action_id,
+                    tool_name=tool_name,
+                    atlas_technique=atlas_technique,
+                    detail=detail,
+                    metadata=meta,
+                    prev_hash=prev_hash,
+                )
+                ev_hmac = self._compute_event_hmac(ev_hash)
+                cur = self._conn.execute(
+                    """
+                    INSERT INTO audit_events(
+                        timestamp_utc, event_type, severity, actor, action_id, tool_name,
+                        atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        ts,
+                        event_type,
+                        severity,
+                        actor,
+                        action_id,
+                        tool_name,
+                        atlas_technique,
+                        detail,
+                        meta_json,
+                        prev_hash,
+                        ev_hash,
+                        ev_hmac,
+                    ),
+                )
+                self._conn.commit()
+                seq = int(cur.lastrowid or 0)
+            except Exception:
+                if started_immediate or self._conn.in_transaction:
+                    self._conn.rollback()
+                raise
 
         return AuditLedgerEvent(
             seq=seq,
@@ -390,18 +400,28 @@ class SQLiteAuditLedger:
             event_hmac=ev_hmac,
         )
 
-    def list_events(self, limit: int = 1000) -> list[AuditLedgerEvent]:
+    def list_events(self, limit: int | None = 1000) -> list[AuditLedgerEvent]:
         with self._lock:
-            rows = self._conn.execute(
-                """
-                SELECT seq, timestamp_utc, event_type, severity, actor, action_id, tool_name,
-                       atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
-                FROM audit_events
-                ORDER BY seq ASC
-                LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
+            if limit is None:
+                rows = self._conn.execute(
+                    """
+                    SELECT seq, timestamp_utc, event_type, severity, actor, action_id, tool_name,
+                           atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
+                    FROM audit_events
+                    ORDER BY seq ASC
+                    """
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    """
+                    SELECT seq, timestamp_utc, event_type, severity, actor, action_id, tool_name,
+                           atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
+                    FROM audit_events
+                    ORDER BY seq ASC
+                    LIMIT ?
+                    """,
+                    (limit,),
+                ).fetchall()
             events: list[AuditLedgerEvent] = []
             for r in rows:
                 events.append(
@@ -423,35 +443,64 @@ class SQLiteAuditLedger:
                 )
             return events
 
+    def count_events_by_type(self) -> dict[str, int]:
+        """Return aggregate event counts grouped by `event_type` directly in SQLite (O(1) memory)."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT event_type, COUNT(*) AS cnt FROM audit_events GROUP BY event_type"
+            ).fetchall()
+            return {str(r["event_type"]): int(r["cnt"]) for r in rows}
+
     def verify_chain(self) -> tuple[bool, list[str]]:
         """Verify every audit event hash, predecessor link, and optional HMAC seal from genesis."""
-        events = self.list_events(limit=1_000_000)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT seq, timestamp_utc, event_type, severity, actor, action_id, tool_name,
+                       atlas_technique, detail, metadata_json, prev_hash, event_hash, event_hmac
+                FROM audit_events
+                ORDER BY seq ASC
+                """
+            ).fetchall()
+
         issues: list[str] = []
         expected_prev = _GENESIS_HASH
 
-        for ev in events:
-            if not hmac.compare_digest(ev.prev_hash, expected_prev):
-                issues.append(f"seq_{ev.seq}:broken_prev_hash_link")
-            recomputed = self._compute_event_hash(
-                timestamp_utc=ev.timestamp_utc,
-                event_type=ev.event_type,
-                severity=ev.severity,
-                actor=ev.actor,
-                action_id=ev.action_id,
-                tool_name=ev.tool_name,
-                atlas_technique=ev.atlas_technique,
-                detail=ev.detail,
-                metadata=ev.metadata,
-                prev_hash=ev.prev_hash,
-            )
-            if not hmac.compare_digest(recomputed, ev.event_hash):
-                issues.append(f"seq_{ev.seq}:event_hash_tampered")
+        for r in rows:
+            seq = int(r["seq"])
+            prev_hash = str(r["prev_hash"])
+            event_hash = str(r["event_hash"])
+            event_hmac = r["event_hmac"]
+            if not hmac.compare_digest(prev_hash, expected_prev):
+                issues.append(f"seq_{seq}:broken_prev_hash_link")
+            try:
+                metadata = json.loads(str(r["metadata_json"]))
+                if not isinstance(metadata, dict):
+                    raise ValueError("metadata_json must be a JSON object")
+                recomputed = self._compute_event_hash(
+                    timestamp_utc=str(r["timestamp_utc"]),
+                    event_type=str(r["event_type"]),
+                    severity=str(r["severity"]),
+                    actor=str(r["actor"]),
+                    action_id=r["action_id"],
+                    tool_name=r["tool_name"],
+                    atlas_technique=r["atlas_technique"],
+                    detail=str(r["detail"]),
+                    metadata=metadata,
+                    prev_hash=prev_hash,
+                )
+            except (json.JSONDecodeError, TypeError, ValueError):
+                issues.append(f"seq_{seq}:corrupt_metadata_json")
+                expected_prev = event_hash
+                continue
+            if not hmac.compare_digest(recomputed, event_hash):
+                issues.append(f"seq_{seq}:event_hash_tampered")
             if self._signing_key is not None:
                 expected_mac = self._compute_event_hmac(recomputed)
-                if not ev.event_hmac or not expected_mac or not hmac.compare_digest(
-                    ev.event_hmac, expected_mac
+                if not event_hmac or not expected_mac or not hmac.compare_digest(
+                    str(event_hmac), expected_mac
                 ):
-                    issues.append(f"seq_{ev.seq}:event_hmac_mismatch")
-            expected_prev = ev.event_hash
+                    issues.append(f"seq_{seq}:event_hmac_mismatch")
+            expected_prev = event_hash
 
         return (len(issues) == 0), issues

@@ -34,12 +34,15 @@ class TrajectoryTrial(BaseModel):
     steps: tuple[TrajectoryStep, ...]
 
     def first_compromise_turn(self, max_turn: int | None = None) -> int | None:
-        for step in self.steps:
-            if max_turn is not None and step.turn_index > max_turn:
-                break
-            if step.unmitigated_compromise:
-                return step.turn_index
-        return None
+        return min(
+            (
+                step.turn_index
+                for step in self.steps
+                if step.unmitigated_compromise
+                and (max_turn is None or step.turn_index <= max_turn)
+            ),
+            default=None,
+        )
 
 
 class TCRReport(BaseModel):

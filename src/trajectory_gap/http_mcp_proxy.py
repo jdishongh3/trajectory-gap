@@ -34,6 +34,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict
 
+from trajectory_gap.airlock import contains_forbidden_codepoints
 from trajectory_gap.commit_ladder import AgentPlane, CommitTier
 from trajectory_gap.commit_relay import CommitRelayStore, compute_parameter_digest
 from trajectory_gap.mcp_pinning import audit_endpoint_ssrf
@@ -44,11 +45,32 @@ from trajectory_gap.mcp_proxy import (
     JSONRPC_ERR_TIER3_BLOCKED,
     MCP_PROTOCOL_VERSION,
     LiveIntrospectionResult,
+    _parse_strict_json,
     _parse_tools_list_payload,
     _scan_arguments_for_covert_unicode,
 )
 
 MAX_HTTP_MCP_BODY_BYTES = 262_144
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail-closed redirect blocker preventing 3xx SSRF pivots after URL validation."""
+
+    def redirect_request(  # type: ignore[override]
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        if fp is not None:
+            fp.close()
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"HTTP redirect blocked by TrajectoryGate SSRF boundary (status={code})",
+            headers,
+            None,
+        )
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def _utc_now() -> str:
@@ -94,8 +116,8 @@ def _extract_jsonrpc_from_http_response(
                 if not candidate_raw or candidate_raw == "[DONE]":
                     continue
                 try:
-                    parsed = json.loads(candidate_raw)
-                except json.JSONDecodeError:
+                    parsed = _parse_strict_json(candidate_raw)
+                except (json.JSONDecodeError, ValueError):
                     continue
                 if isinstance(parsed, dict):
                     last_msg = parsed
@@ -103,7 +125,7 @@ def _extract_jsonrpc_from_http_response(
                         return parsed
         return last_msg
 
-    parsed = json.loads(text)
+    parsed = _parse_strict_json(text)
     if not isinstance(parsed, dict):
         raise ValueError("Upstream MCP HTTP response must be a JSON-RPC object")
     return parsed
@@ -130,7 +152,7 @@ def _post_mcp_http(
         headers=req_headers,
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+    with _NO_REDIRECT_OPENER.open(req, timeout=timeout_sec) as resp:
         raw = resp.read()
         ctype = resp.headers.get("Content-Type") or "application/json"
         new_sid = resp.headers.get("Mcp-Session-Id") or session_id
@@ -393,7 +415,7 @@ class MCPHttpEdgeGateway:
                 if rec is None:
                     self._inc("tier3_blocked_total")
                     return False, "Commit proposal missing from relay store", digest
-                if rec.status == "PENDING":
+                if rec.status in ("PENDING", "PENDING_QUORUM"):
                     time.sleep(self._poll_interval_sec)
                     continue
                 if rec.status == "APPROVED":
@@ -431,7 +453,7 @@ class MCPHttpEdgeGateway:
             ) as resp:
                 rec_data = json.loads(resp.read().decode("utf-8"))
             status = rec_data.get("status")
-            if status == "PENDING":
+            if status in ("PENDING", "PENDING_QUORUM"):
                 time.sleep(self._poll_interval_sec)
                 continue
             if status == "APPROVED":
@@ -495,9 +517,57 @@ class MCPHttpEdgeGateway:
                     None,
                 )
 
-            params = msg.get("params") or {}
+            raw_params = msg.get("params")
+            if raw_params is None:
+                params: dict[str, Any] = {}
+            elif isinstance(raw_params, dict):
+                params = raw_params
+            else:
+                self._record_trace(
+                    trace_id=trace_id,
+                    method=method,
+                    verdict="BLOCKED_UNICODE",
+                    detail="Non-object tools/call params rejected",
+                    started_mono=started,
+                )
+                return (
+                    self._jsonrpc_error(
+                        req_id,
+                        JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                        "TrajectoryGate rejected non-object tools/call params",
+                        {"trace_id": trace_id},
+                    ),
+                    trace_id,
+                    session_id,
+                    None,
+                )
+
             tool_name = str(params.get("name") or "").strip()
-            arguments = params.get("arguments") or {}
+            name_unicode_hits = contains_forbidden_codepoints(tool_name)
+            if name_unicode_hits:
+                self._inc("unicode_blocked_total")
+                self._record_trace(
+                    trace_id=trace_id,
+                    method=method,
+                    tool_name=tool_name,
+                    verdict="BLOCKED_UNICODE",
+                    detail=f"Covert Unicode smuggling blocked in tool name: {name_unicode_hits}",
+                    started_mono=started,
+                )
+                return (
+                    self._jsonrpc_error(
+                        req_id,
+                        JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                        "TrajectoryGate blocked covert Unicode smuggling in tool name",
+                        {"findings": sorted(set(name_unicode_hits)), "trace_id": trace_id},
+                    ),
+                    trace_id,
+                    session_id,
+                    None,
+                )
+
+            raw_arguments = params.get("arguments")
+            arguments = {} if raw_arguments is None else raw_arguments
             if not isinstance(arguments, dict):
                 self._record_trace(
                     trace_id=trace_id,
@@ -542,7 +612,28 @@ class MCPHttpEdgeGateway:
                     None,
                 )
 
-            param_digest = compute_parameter_digest(arguments)
+            try:
+                param_digest = compute_parameter_digest(arguments)
+            except ValueError as exc:
+                self._record_trace(
+                    trace_id=trace_id,
+                    method=method,
+                    tool_name=tool_name,
+                    verdict="BLOCKED_UNICODE",
+                    detail=f"Non-canonical tool arguments rejected: {exc}",
+                    started_mono=started,
+                )
+                return (
+                    self._jsonrpc_error(
+                        req_id,
+                        JSONRPC_ERR_HOSTILE_ARGUMENTS,
+                        f"TrajectoryGate rejected non-canonical tool arguments: {exc}",
+                        {"trace_id": trace_id},
+                    ),
+                    trace_id,
+                    session_id,
+                    None,
+                )
             if tool_name in self._tier3_tools:
                 allowed, reason, param_digest = self._authorize_tier3(tool_name, arguments)
                 if not allowed:
@@ -610,7 +701,8 @@ class MCPHttpEdgeGateway:
             )
 
         if method == "tools/list" and "result" in upstream_resp:
-            raw_tools = (upstream_resp.get("result") or {}).get("tools") or []
+            raw_result = upstream_resp.get("result")
+            raw_tools = raw_result.get("tools") if isinstance(raw_result, dict) else None
             if not isinstance(raw_tools, list):
                 self.set_kill_switch(
                     quarantined=True,
@@ -712,6 +804,7 @@ def create_http_mcp_proxy_server(
 ) -> EdgeProxyHTTPServer:
     """Create a hardened stdlib Streamable-HTTP MCP Edge Proxy server."""
     token = admin_token or secrets.token_urlsafe(32)
+    allowed_hostnames = {"127.0.0.1", "localhost", "[::1]", host.lower()}
 
     class EdgeHandler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -726,14 +819,34 @@ def create_http_mcp_proxy_server(
         ) -> None:
             raw = json.dumps(data, indent=2).encode("utf-8")
             self.send_response(status)
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             for hk, hv in (extra_headers or {}).items():
                 self.send_header(hk, hv)
             self.end_headers()
             self.wfile.write(raw)
+
+        def _check_request_boundary(self, *, is_mutation: bool) -> bool:
+            if host not in ("0.0.0.0", "::"):
+                bound_port = self.server.server_address[1]
+                host_hdr = (self.headers.get("Host") or "").strip().lower()
+                if host_hdr:
+                    allowed_hosts = {f"{h}:{bound_port}" for h in allowed_hostnames}
+                    if bound_port == 80:
+                        allowed_hosts |= allowed_hostnames
+                    if host_hdr not in allowed_hosts:
+                        self._send_json(HTTPStatus.FORBIDDEN, {"error": "invalid_host_header"})
+                        return False
+            if is_mutation:
+                sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+                if sec_fetch_site and sec_fetch_site not in ("same-origin", "none"):
+                    self._send_json(HTTPStatus.FORBIDDEN, {"error": "cross_site_request_blocked"})
+                    return False
+            return True
 
         def _read_json_body(self) -> dict[str, Any] | None:
             raw_len = self.headers.get("Content-Length")
@@ -746,8 +859,9 @@ def create_http_mcp_proxy_server(
                 self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body_too_large"})
                 return None
             try:
-                parsed = json.loads(self.rfile.read(length).decode("utf-8") if length else "{}")
-            except (UnicodeDecodeError, json.JSONDecodeError):
+                raw_text = self.rfile.read(length).decode("utf-8") if length else "{}"
+                parsed = _parse_strict_json(raw_text)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError):
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_json"})
                 return None
             if not isinstance(parsed, dict):
@@ -768,6 +882,8 @@ def create_http_mcp_proxy_server(
                     },
                 )
                 return
+            if not self._check_request_boundary(is_mutation=False):
+                return
             if path == "/metrics":
                 self._send_json(HTTPStatus.OK, gateway.get_metrics())
                 return
@@ -780,6 +896,8 @@ def create_http_mcp_proxy_server(
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "unknown_endpoint"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._check_request_boundary(is_mutation=True):
+                return
             path = urlparse(self.path).path
             body = self._read_json_body()
             if body is None:

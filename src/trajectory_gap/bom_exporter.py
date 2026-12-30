@@ -19,7 +19,9 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -259,29 +261,40 @@ def verify_cyclonedx_bom_dsse(
     except ValueError as exc:
         return False, f"invalid_trusted_public_key:{exc}"
 
+    if not isinstance(dsse_envelope, dict):
+        return False, "invalid_dsse_envelope_type"
+
     if dsse_envelope.get("payloadType") != CYCLONEDX_DSSE_PAYLOAD_TYPE:
         return False, "unexpected_cyclonedx_dsse_payload_type"
 
     try:
         payload_bytes = base64.b64decode(str(dsse_envelope.get("payload", "")), validate=True)
-    except Exception as exc:  # noqa: BLE001
+    except (ValueError, TypeError) as exc:
         return False, f"invalid_dsse_payload:{exc}"
 
-    expected_bytes = json.dumps(
-        bom_doc, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode("utf-8")
+    try:
+        expected_bytes = json.dumps(
+            bom_doc, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        return False, f"non_canonical_bom_doc:{exc}"
+
     if not hmac.compare_digest(
         hashlib.sha256(payload_bytes).hexdigest(), hashlib.sha256(expected_bytes).hexdigest()
     ):
         return False, "bom_payload_digest_mismatch"
 
+    signatures = dsse_envelope.get("signatures")
+    if not isinstance(signatures, list):
+        return False, "dsse_p256_signature_verification_failed"
+
     pae = dsse_pae(CYCLONEDX_DSSE_PAYLOAD_TYPE, payload_bytes)
-    for sig_entry in dsse_envelope.get("signatures") or []:
+    for sig_entry in signatures:
         if not isinstance(sig_entry, dict) or sig_entry.get("alg") != "ES256":
             continue
         try:
             sig_bytes = base64.b64decode(str(sig_entry.get("sig", "")), validate=True)
-        except Exception:  # noqa: BLE001
+        except (ValueError, TypeError):
             continue
         if p256_verify(pub_sec1, pae, sig_bytes):
             return True, f"verified:{sig_entry.get('keyid', '')}"
@@ -291,5 +304,22 @@ def verify_cyclonedx_bom_dsse(
 def write_cyclonedx_bom(bom_doc: dict[str, Any], output_path: str | Path) -> Path:
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(bom_doc, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(bom_doc, indent=2, allow_nan=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".tmp", dir=str(out.parent))
+    try:
+        try:
+            os.fchmod(fd, 0o644)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, out)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return out

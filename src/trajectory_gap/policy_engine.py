@@ -17,6 +17,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Literal
@@ -93,7 +94,19 @@ def _lookup_dotted_field(params: dict[str, Any], dotted: str) -> tuple[bool, Any
     return True, cur
 
 
-def _eval_predicate(pred: ParameterPredicate, params: dict[str, Any]) -> bool:
+def _strict_value_eq(actual: Any, target: Any) -> bool:
+    """JSON-strict equality preventing Python `True == 1` / `False == 0` type confusion."""
+    if isinstance(actual, bool) != isinstance(target, bool):
+        return False
+    return bool(actual == target)
+
+
+def _eval_predicate(
+    pred: ParameterPredicate,
+    params: dict[str, Any],
+    *,
+    compiled_regexes: dict[str, re.Pattern[str]] | None = None,
+) -> bool:
     found, actual = _lookup_dotted_field(params, pred.field)
     if not found:
         return False
@@ -102,13 +115,15 @@ def _eval_predicate(pred: ParameterPredicate, params: dict[str, Any]) -> bool:
     target = pred.value
 
     if op == "eq":
-        return bool(actual == target)
+        return _strict_value_eq(actual, target)
     if op == "ne":
-        return bool(actual != target)
+        return not _strict_value_eq(actual, target)
     if op in ("gt", "gte", "lt", "lte"):
         if isinstance(actual, bool) or not isinstance(actual, (int, float)):
             return False
         if isinstance(target, bool) or not isinstance(target, (int, float)):
+            return False
+        if not (math.isfinite(actual) and math.isfinite(target)):
             return False
         if op == "gt":
             return actual > target
@@ -120,16 +135,19 @@ def _eval_predicate(pred: ParameterPredicate, params: dict[str, Any]) -> bool:
     if op == "regex":
         if not isinstance(actual, str) or not isinstance(target, str):
             return False
-        return bool(re.search(target, actual))
+        compiled = compiled_regexes.get(target) if compiled_regexes is not None else None
+        if compiled is None:
+            compiled = re.compile(target)
+        return bool(compiled.search(actual))
     if op == "contains":
         if isinstance(actual, str) and isinstance(target, str):
             return target.lower() in actual.lower()
         if isinstance(actual, list):
-            return target in actual
+            return any(_strict_value_eq(item, target) for item in actual)
         return False
     if op == "in":
         if isinstance(target, (list, tuple, set)):
-            return actual in target
+            return any(_strict_value_eq(actual, item) for item in target)
         return False
     return False
 
@@ -151,6 +169,21 @@ class PolicyEngine:
     def __init__(self, bundle: PolicyBundle) -> None:
         self._bundle = bundle
         self._policy_sha256 = compute_policy_digest(bundle)
+        self._compiled_regexes: dict[str, re.Pattern[str]] = {}
+        for rule in bundle.rules:
+            for pred in rule.predicates:
+                if pred.op == "regex":
+                    if not isinstance(pred.value, str):
+                        raise ValueError(
+                            f"Policy rule '{rule.rule_id}' regex predicate value must be a string"
+                        )
+                    if pred.value not in self._compiled_regexes:
+                        try:
+                            self._compiled_regexes[pred.value] = re.compile(pred.value)
+                        except re.error as exc:
+                            raise ValueError(
+                                f"Invalid regex in policy rule '{rule.rule_id}': {exc}"
+                            ) from exc
 
     @classmethod
     def from_json_file(cls, path: str | Path) -> PolicyEngine:
@@ -178,7 +211,10 @@ class PolicyEngine:
                 continue
             if rule.when_tainted is not None and rule.when_tainted != tainted:
                 continue
-            if all(_eval_predicate(p, parameters) for p in rule.predicates):
+            if all(
+                _eval_predicate(p, parameters, compiled_regexes=self._compiled_regexes)
+                for p in rule.predicates
+            ):
                 return PolicyEvaluationResult(
                     policy_name=self._bundle.policy_name,
                     policy_sha256=self._policy_sha256,

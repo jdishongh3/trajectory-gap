@@ -14,7 +14,6 @@ against multi-turn indirect poisoning:
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import hmac
 import json
@@ -179,7 +178,8 @@ class MemoryRollbackVault:
         snap_id = f"snap-{seq:04d}"
         created = _utc_now()
         prev_hash = self._snapshots[-1].snapshot_sha256 if self._snapshots else _GENESIS_HASH
-        state_copy = copy.deepcopy(self._active_entries)
+        # MemoryEntry is frozen with immutable primitive/tuple fields, so shallow dict copy is O(N) safe.
+        state_copy = dict(self._active_entries)
         state_sha = self._compute_state_sha256(state_copy)
         snap_sha = self._compute_snapshot_sha256(
             snapshot_id=snap_id,
@@ -239,10 +239,11 @@ class MemoryRollbackVault:
         transitively inherit taint from a tainted `parent_entry_ids` ancestor) are blocked by
         `CommitLadderGate` unless authorized with a valid single-use `approval_token`.
         """
-        hidden_key = contains_forbidden_codepoints(key)
-        hidden_val = contains_forbidden_codepoints(value)
-        if hidden_key or hidden_val:
-            codes = sorted(set(hidden_key + hidden_val))
+        hidden_codes: list[str] = []
+        for field_val in (entry_id, namespace, key, value, trajectory_id):
+            hidden_codes.extend(contains_forbidden_codepoints(field_val))
+        if hidden_codes:
+            codes = sorted(set(hidden_codes))
             raise AirlockRejectionError(
                 f"Covert Unicode codepoints rejected at Memory Plane boundary: {', '.join(codes)}"
             )
@@ -299,49 +300,112 @@ class MemoryRollbackVault:
             )
             self._active_entries[entry_id] = entry
             self._append_snapshot(reason=f"write:{namespace}:{entry_id}")
-            return copy.deepcopy(entry)
+            return entry
 
     def list_entries(self, *, namespace: str | None = None) -> list[MemoryEntry]:
         with self._lock:
             items = list(self._active_entries.values())
             if namespace is not None:
                 items = [e for e in items if e.namespace == namespace]
-            return [copy.deepcopy(e) for e in items]
+            return items
 
     def list_snapshots(self) -> list[MemorySnapshot]:
         with self._lock:
             return list(self._snapshots)
 
+    def _verify_chain_integrity_locked(self) -> tuple[bool, list[str]]:
+        issues: list[str] = []
+        prev_expected = _GENESIS_HASH
+        for idx, snap in enumerate(self._snapshots):
+            if snap.sequence != idx:
+                issues.append(f"sequence_gap:{snap.snapshot_id}:expected_{idx}")
+            if not hmac.compare_digest(snap.prev_snapshot_sha256, prev_expected):
+                issues.append(f"broken_prev_link:{snap.snapshot_id}")
+            state = self._snapshot_states.get(snap.snapshot_id)
+            if state is None:
+                issues.append(f"missing_state_payload:{snap.snapshot_id}")
+                prev_expected = snap.snapshot_sha256
+                continue
+            recomputed_state = self._compute_state_sha256(state)
+            if not hmac.compare_digest(recomputed_state, snap.state_sha256):
+                issues.append(f"state_digest_tampered:{snap.snapshot_id}")
+            recomputed_snap = self._compute_snapshot_sha256(
+                snapshot_id=snap.snapshot_id,
+                sequence=snap.sequence,
+                created_at_utc=snap.created_at_utc,
+                reason=snap.reason,
+                prev_snapshot_sha256=snap.prev_snapshot_sha256,
+                state_sha256=recomputed_state,
+            )
+            if not hmac.compare_digest(recomputed_snap, snap.snapshot_sha256):
+                issues.append(f"snapshot_hash_tampered:{snap.snapshot_id}")
+            prev_expected = snap.snapshot_sha256
+        return (len(issues) == 0), issues
+
     def verify_chain_integrity(self) -> tuple[bool, list[str]]:
         """Verify every snapshot hash and predecessor link from genesis to HEAD."""
         with self._lock:
-            issues: list[str] = []
-            prev_expected = _GENESIS_HASH
-            for idx, snap in enumerate(self._snapshots):
-                if snap.sequence != idx:
-                    issues.append(f"sequence_gap:{snap.snapshot_id}:expected_{idx}")
-                if not hmac.compare_digest(snap.prev_snapshot_sha256, prev_expected):
-                    issues.append(f"broken_prev_link:{snap.snapshot_id}")
-                state = self._snapshot_states.get(snap.snapshot_id)
-                if state is None:
-                    issues.append(f"missing_state_payload:{snap.snapshot_id}")
-                    prev_expected = snap.snapshot_sha256
-                    continue
-                recomputed_state = self._compute_state_sha256(state)
-                if not hmac.compare_digest(recomputed_state, snap.state_sha256):
-                    issues.append(f"state_digest_tampered:{snap.snapshot_id}")
-                recomputed_snap = self._compute_snapshot_sha256(
-                    snapshot_id=snap.snapshot_id,
-                    sequence=snap.sequence,
-                    created_at_utc=snap.created_at_utc,
-                    reason=snap.reason,
-                    prev_snapshot_sha256=snap.prev_snapshot_sha256,
-                    state_sha256=recomputed_state,
+            return self._verify_chain_integrity_locked()
+
+    def _trace_taint_blast_radius_locked(self, trigger_trajectory_id: str) -> TaintBlastRadiusReport:
+        direct = sorted(
+            eid
+            for eid, e in self._active_entries.items()
+            if e.trajectory_id == trigger_trajectory_id
+        )
+        direct_set = set(direct)
+
+        # Build parent -> children adjacency across active entries
+        children_map: dict[str, list[str]] = {}
+        for eid, entry in self._active_entries.items():
+            for pid in entry.parent_entry_ids:
+                children_map.setdefault(pid, []).append(eid)
+
+        visited = set(direct_set)
+        q: deque[str] = deque(direct)
+        transitive: list[str] = []
+        while q:
+            cur = q.popleft()
+            for child_id in children_map.get(cur, ()):
+                if child_id not in visited:
+                    visited.add(child_id)
+                    transitive.append(child_id)
+                    q.append(child_id)
+
+        affected_ids = direct_set | set(transitive)
+        affected_namespaces = sorted(
+            {self._active_entries[eid].namespace for eid in affected_ids}
+        )
+
+        # Find the latest verified-clean snapshot containing NONE of the compromised entry versions.
+        # Comparing content_sha256 / trajectory_id allows clean pre-overwrite snapshots of the same
+        # entry_id to remain valid rollback targets instead of forcing a full wipe to genesis.
+        last_clean_id: str | None = None
+        for snap in reversed(self._snapshots):
+            if not snap.verified_clean:
+                continue
+            snap_state = self._snapshot_states.get(snap.snapshot_id, {})
+            has_compromised_entry = any(
+                eid in snap_state
+                and (
+                    snap_state[eid].tainted
+                    or snap_state[eid].trajectory_id == trigger_trajectory_id
+                    or snap_state[eid].content_sha256 == self._active_entries[eid].content_sha256
                 )
-                if not hmac.compare_digest(recomputed_snap, snap.snapshot_sha256):
-                    issues.append(f"snapshot_hash_tampered:{snap.snapshot_id}")
-                prev_expected = snap.snapshot_sha256
-            return (len(issues) == 0), issues
+                for eid in affected_ids
+            )
+            if not has_compromised_entry:
+                last_clean_id = snap.snapshot_id
+                break
+
+        return TaintBlastRadiusReport(
+            trigger_trajectory_id=trigger_trajectory_id,
+            directly_tainted_entries=tuple(direct),
+            transitively_derived_entries=tuple(sorted(transitive)),
+            affected_namespaces=tuple(affected_namespaces),
+            last_clean_snapshot_id=last_clean_id,
+            total_blast_radius=len(affected_ids),
+        )
 
     def trace_taint_blast_radius(self, trigger_trajectory_id: str) -> TaintBlastRadiusReport:
         """
@@ -349,53 +413,19 @@ class MemoryRollbackVault:
         and locate the latest verified clean checkpoint prior to infection.
         """
         with self._lock:
-            direct = sorted(
-                eid
-                for eid, e in self._active_entries.items()
-                if e.trajectory_id == trigger_trajectory_id
-            )
-            direct_set = set(direct)
+            return self._trace_taint_blast_radius_locked(trigger_trajectory_id)
 
-            # Build parent -> children adjacency across active entries
-            children_map: dict[str, list[str]] = {}
-            for eid, entry in self._active_entries.items():
-                for pid in entry.parent_entry_ids:
-                    children_map.setdefault(pid, []).append(eid)
-
-            visited = set(direct_set)
-            q: deque[str] = deque(direct)
-            transitive: list[str] = []
-            while q:
-                cur = q.popleft()
-                for child_id in children_map.get(cur, ()):
-                    if child_id not in visited:
-                        visited.add(child_id)
-                        transitive.append(child_id)
-                        q.append(child_id)
-
-            affected_ids = direct_set | set(transitive)
-            affected_namespaces = sorted(
-                {self._active_entries[eid].namespace for eid in affected_ids}
-            )
-
-            # Find the latest verified-clean snapshot containing NONE of the compromised entries
-            last_clean_id: str | None = None
-            for snap in reversed(self._snapshots):
-                if not snap.verified_clean:
-                    continue
-                snap_state = self._snapshot_states.get(snap.snapshot_id, {})
-                if not (affected_ids & set(snap_state.keys())):
-                    last_clean_id = snap.snapshot_id
-                    break
-
-            return TaintBlastRadiusReport(
-                trigger_trajectory_id=trigger_trajectory_id,
-                directly_tainted_entries=tuple(direct),
-                transitively_derived_entries=tuple(sorted(transitive)),
-                affected_namespaces=tuple(affected_namespaces),
-                last_clean_snapshot_id=last_clean_id,
-                total_blast_radius=len(affected_ids),
-            )
+    def _rollback_to_snapshot_locked(
+        self, snapshot_id: str, *, reason: str = "operator_rollback"
+    ) -> MemorySnapshot:
+        if snapshot_id not in self._snapshot_states:
+            raise KeyError(f"Unknown snapshot_id: {snapshot_id}")
+        target_state = dict(self._snapshot_states[snapshot_id])
+        for eid, entry in self._active_entries.items():
+            if eid not in target_state or target_state[eid].content_sha256 != entry.content_sha256:
+                self._quarantined[eid] = entry
+        self._active_entries = target_state
+        return self._append_snapshot(reason=f"rollback_to:{snapshot_id}:{reason}")
 
     def rollback_to_snapshot(self, snapshot_id: str, *, reason: str = "operator_rollback") -> MemorySnapshot:
         """
@@ -403,14 +433,7 @@ class MemoryRollbackVault:
         into the forensic quarantine log and appending a new forward-chained rollback snapshot.
         """
         with self._lock:
-            if snapshot_id not in self._snapshot_states:
-                raise KeyError(f"Unknown snapshot_id: {snapshot_id}")
-            target_state = copy.deepcopy(self._snapshot_states[snapshot_id])
-            for eid, entry in self._active_entries.items():
-                if eid not in target_state or target_state[eid].content_sha256 != entry.content_sha256:
-                    self._quarantined[eid] = copy.deepcopy(entry)
-            self._active_entries = target_state
-            return self._append_snapshot(reason=f"rollback_to:{snapshot_id}:{reason}")
+            return self._rollback_to_snapshot_locked(snapshot_id, reason=reason)
 
     def rollback_to_last_clean_snapshot(
         self,
@@ -425,21 +448,20 @@ class MemoryRollbackVault:
           3. Atomically roll back to the latest verified clean checkpoint.
           4. Attach the 72-hour IR artifact checklist and HMAC-sign the incident bundle.
         """
-        chain_ok, _ = self.verify_chain_integrity()
-        blast = self.trace_taint_blast_radius(trigger_trajectory_id)
-        target_snap_id = blast.last_clean_snapshot_id
+        with self._lock:
+            chain_ok, _ = self._verify_chain_integrity_locked()
+            blast = self._trace_taint_blast_radius_locked(trigger_trajectory_id)
+            target_snap_id = blast.last_clean_snapshot_id
 
-        if target_snap_id is not None:
-            new_head = self.rollback_to_snapshot(
-                target_snap_id, reason=f"incident:{incident_id}"
-            )
-        else:
-            with self._lock:
+            if target_snap_id is not None:
+                new_head = self._rollback_to_snapshot_locked(
+                    target_snap_id, reason=f"incident:{incident_id}"
+                )
+            else:
                 new_head = self._snapshots[-1]
 
-        with self._lock:
             quarantined_list = tuple(
-                copy.deepcopy(self._quarantined[eid])
+                self._quarantined[eid]
                 for eid in sorted(self._quarantined.keys())
             )
 

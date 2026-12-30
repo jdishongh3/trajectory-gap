@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -32,6 +33,27 @@ from trajectory_gap._version import __version__
 from trajectory_gap.mcp_pinning import audit_endpoint_ssrf
 
 WebhookFormat = Literal["slack", "pagerduty", "generic"]
+_SIG_HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Fail-closed redirect blocker preventing 3xx SSRF pivots from webhook endpoints."""
+
+    def redirect_request(  # type: ignore[override]
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Any:
+        if fp is not None:
+            fp.close()
+        raise urllib.error.HTTPError(
+            req.full_url,
+            code,
+            f"HTTP redirect blocked by TrajectoryGate SSRF boundary (status={code})",
+            headers,
+            None,
+        )
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 class WebhookDispatchResult(BaseModel):
@@ -87,20 +109,24 @@ def verify_webhook_signature(
         if "=" not in piece:
             continue
         k, v = piece.split("=", 1)
-        parts[k.strip()] = v.strip()
+        key = k.strip()
+        if key in parts:
+            return False, "duplicate_signature_parameter"
+        parts[key] = v.strip()
 
     raw_ts = parts.get("t")
     supplied_sig = parts.get("v1")
     if not raw_ts or not supplied_sig:
         return False, "malformed_signature_header"
-    try:
-        ts = int(raw_ts)
-    except ValueError:
+    if not (raw_ts.isascii() and raw_ts.isdigit()):
         return False, "invalid_signature_timestamp"
+    ts = int(raw_ts)
 
     now = int(time.time()) if now_unix is None else int(now_unix)
     if abs(now - ts) > max_skew_seconds:
         return False, f"signature_timestamp_outside_window:{abs(now - ts)}s"
+    if not _SIG_HEX64_RE.fullmatch(supplied_sig):
+        return False, "signature_hmac_mismatch"
 
     expected_header, _ = sign_webhook_payload(body_bytes, secret, timestamp=ts)
     expected_sig = expected_header.split("v1=", 1)[1]
@@ -110,14 +136,21 @@ def verify_webhook_signature(
 
 
 def _validate_webhook_url(url: str, *, allow_loopback_for_testing: bool = False) -> None:
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").strip().lower()
-    if allow_loopback_for_testing and parsed.scheme in ("http", "https") and host in (
-        "127.0.0.1",
-        "localhost",
-    ):
-        return
     issues = audit_endpoint_ssrf(url)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if allow_loopback_for_testing:
+        allowed_test_issues = {
+            "unencrypted_or_unexpected_transport:http",
+            f"non_public_ip_endpoint:{host}",
+            f"loopback_hostname_endpoint:{host}",
+        }
+        if (
+            parsed.scheme.lower() in ("http", "https")
+            and host in ("127.0.0.1", "::1", "localhost")
+            and set(issues).issubset(allowed_test_issues)
+        ):
+            return
     if parsed.scheme.lower() != "https" or issues:
         raise ValueError(
             f"Unsafe webhook URL rejected by SSRF boundary: {issues or parsed.scheme}"
@@ -330,7 +363,9 @@ class OutOfBandWebhookDispatcher:
         self, record: dict[str, Any], *, event_type: str = "PROPOSAL_STAGED"
     ) -> WebhookDispatchResult:
         payload = self.build_payload(record, event_type=event_type)
-        body_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        body_bytes = json.dumps(
+            payload, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
         headers = {
             "Content-Type": "application/json; charset=utf-8",
             "User-Agent": f"TrajectoryGate-WebhookDispatcher/{__version__}",
@@ -343,7 +378,7 @@ class OutOfBandWebhookDispatcher:
 
         req = urllib.request.Request(self._url, data=body_bytes, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout_sec) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=self._timeout_sec) as resp:
                 status = int(getattr(resp, "status", 200))
                 resp.read()
                 return WebhookDispatchResult(

@@ -285,11 +285,22 @@ def _detect_version_pin(command: str | None, args: tuple[str, ...], remote_url: 
             if not has_pkg_flag:
                 targets.append(tok)
             else:
-                # When -p/--package is used, require the executed command to match a pinned package
-                # or itself be pinned; reject arbitrary unpinned command names like `unpinned-evil`.
-                if not any(
-                    tok in t or t.split("@")[0].endswith(tok) for t in targets if t
-                ):
+                # When -p/--package is used, require the executed command to exactly match
+                # a pinned package's canonical/unscoped name (never an arbitrary shell or substring).
+                tok_base = Path(tok).name.lower()
+                if tok_base in _SHELL_EXECUTABLES:
+                    return False
+
+                def _pkg_matches_cmd(pkg_spec: str, cmd_tok: str) -> bool:
+                    name_part = (
+                        pkg_spec.rsplit("@", 1)[0]
+                        if pkg_spec.startswith("@")
+                        else pkg_spec.split("@", 1)[0]
+                    )
+                    unscoped = name_part.rsplit("/", 1)[-1]
+                    return cmd_tok == name_part or cmd_tok == unscoped
+
+                if not any(_pkg_matches_cmd(t, tok) for t in targets if t):
                     targets.append(tok)
             break
         return bool(targets) and all(_NPM_EXACT_PIN_RE.fullmatch(t) and _is_exact_package_pin(t) for t in targets)
@@ -304,7 +315,9 @@ def _detect_version_pin(command: str | None, args: tuple[str, ...], remote_url: 
             tok = args[idx]
             if tok == "--":
                 break
-            if tok in ("--from", "--with", "--with-editable"):
+            if tok in ("--with-requirements",) or tok.startswith("--with-requirements="):
+                return False
+            if tok in ("--from", "--with", "-w", "--with-editable"):
                 if tok == "--from":
                     has_from_flag = True
                 if idx + 1 < len(args):
@@ -312,7 +325,7 @@ def _detect_version_pin(command: str | None, args: tuple[str, ...], remote_url: 
                     idx += 2
                     continue
                 return False
-            if tok.startswith(("--from=", "--with=", "--with-editable=")):
+            if tok.startswith(("--from=", "--with=", "-w=", "--with-editable=")):
                 if tok.startswith("--from="):
                     has_from_flag = True
                 targets.append(tok.split("=", 1)[1])

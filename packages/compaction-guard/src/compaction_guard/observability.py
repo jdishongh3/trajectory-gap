@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
@@ -258,40 +259,46 @@ class HashChainedAuditLog:
             return False, 0, GENESIS_HASH, "ledger_file_missing"
         prev = GENESIS_HASH
         expected_seq = 1
-        with p.open("r", encoding="utf-8") as fh:
-            for line_no, raw in enumerate(fh, start=1):
-                stripped = raw.strip()
-                if not stripped:
-                    continue
-                try:
-                    row = json.loads(stripped)
-                except json.JSONDecodeError as exc:
-                    return False, expected_seq - 1, prev, f"malformed_json_at_line_{line_no}:{exc}"
+        try:
+            with p.open("r", encoding="utf-8") as fh:
+                for line_no, raw in enumerate(fh, start=1):
+                    stripped = raw.strip()
+                    if not stripped:
+                        continue
+                    try:
+                        row = json.loads(stripped)
+                    except json.JSONDecodeError as exc:
+                        return False, expected_seq - 1, prev, f"malformed_json_at_line_{line_no}:{exc}"
 
-                if not isinstance(row, dict):
-                    return False, expected_seq - 1, prev, f"non_object_row_at_line_{line_no}"
+                    if not isinstance(row, dict):
+                        return False, expected_seq - 1, prev, f"non_object_row_at_line_{line_no}"
 
-                if row.get("seq") != expected_seq:
-                    return (
-                        False,
-                        expected_seq - 1,
-                        prev,
-                        f"sequence_gap_at_line_{line_no}:expected_{expected_seq}_got_{row.get('seq')}",
-                    )
-                prev_val = row.get("prev_hash")
-                if not isinstance(prev_val, str) or not hmac.compare_digest(prev_val, prev):
-                    return False, expected_seq - 1, prev, f"prev_hash_mismatch_at_seq_{expected_seq}"
+                    if row.get("seq") != expected_seq:
+                        return (
+                            False,
+                            expected_seq - 1,
+                            prev,
+                            f"sequence_gap_at_line_{line_no}:expected_{expected_seq}_got_{row.get('seq')}",
+                        )
+                    prev_val = row.get("prev_hash")
+                    if not isinstance(prev_val, str) or not hmac.compare_digest(prev_val, prev):
+                        return False, expected_seq - 1, prev, f"prev_hash_mismatch_at_seq_{expected_seq}"
 
-                claimed_hash = row.get("entry_hash")
-                if not isinstance(claimed_hash, str) or len(claimed_hash) != 64:
-                    return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
-                body = {k: v for k, v in row.items() if k != "entry_hash"}
-                recomputed = sha256_hex(canonical_json(body))
-                if not hmac.compare_digest(recomputed, claimed_hash):
-                    return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
+                    claimed_hash = row.get("entry_hash")
+                    if not isinstance(claimed_hash, str) or len(claimed_hash) != 64:
+                        return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
+                    body = {k: v for k, v in row.items() if k != "entry_hash"}
+                    try:
+                        recomputed = sha256_hex(canonical_json(body))
+                    except (TypeError, ValueError) as exc:
+                        return False, expected_seq - 1, prev, f"non_canonical_row_at_seq_{expected_seq}:{exc}"
+                    if not hmac.compare_digest(recomputed, claimed_hash):
+                        return False, expected_seq - 1, prev, f"entry_hash_tampered_at_seq_{expected_seq}"
 
-                prev = claimed_hash
-                expected_seq += 1
+                    prev = claimed_hash
+                    expected_seq += 1
+        except UnicodeDecodeError as exc:
+            return False, expected_seq - 1, prev, f"invalid_utf8_in_ledger:{exc}"
 
         return True, expected_seq - 1, prev, None
 
@@ -363,7 +370,22 @@ class S3WormNotarizer:
             envelope["status"] = "uploaded_s3_worm"
         else:
             spool_file = self.spool_dir / f"{checkpoint_id}-{head_hash[:16]}.receipt.json"
-            spool_file.write_bytes(canonical_json({**envelope, "status": "spooled_offline"}))
+            receipt_bytes = canonical_json({**envelope, "status": "spooled_offline"})
+            fd, tmp_name = tempfile.mkstemp(
+                prefix=f".{spool_file.name}.", suffix=".tmp", dir=str(self.spool_dir)
+            )
+            try:
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(receipt_bytes)
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                os.replace(tmp_name, spool_file)
+            except Exception:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
+                raise
             envelope["status"] = "spooled_offline"
             envelope["spool_receipt"] = str(spool_file)
 

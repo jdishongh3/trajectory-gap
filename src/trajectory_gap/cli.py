@@ -30,7 +30,9 @@ import json
 import os
 import secrets
 import sys
+import tempfile
 from pathlib import Path
+from typing import Any
 
 from trajectory_gap._version import __version__
 from trajectory_gap.airlock import SanitizedPermitSignal, TwoRoomAirlock
@@ -74,6 +76,49 @@ from trajectory_gap.siem_exporter import (
 from trajectory_gap.tcr_harness import TrajectoryStep, TrajectoryTrial, evaluate_tcr_at_n
 from trajectory_gap.tenant_rbac import TenantRBACRegistry
 from trajectory_gap.webhook_dispatcher import OutOfBandWebhookDispatcher
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in obj:
+            raise ValueError(f"Duplicate JSON object key rejected: {k}")
+        obj[k] = v
+    return obj
+
+
+def _reject_non_finite_json(token: str) -> Any:
+    raise ValueError(f"Non-standard JSON constant rejected: {token}")
+
+
+def _loads_strict_json(raw_text: str) -> Any:
+    return json.loads(
+        raw_text,
+        object_pairs_hook=_reject_duplicate_json_keys,
+        parse_constant=_reject_non_finite_json,
+    )
+
+
+def _atomic_write_text(path: Path, content: str, *, mode: int | None = None) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    target_mode = mode if mode is not None else 0o644
+    try:
+        try:
+            os.fchmod(fd, target_mode)
+        except (AttributeError, OSError):
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
 
 
 def run_demo() -> dict[str, object]:
@@ -509,11 +554,11 @@ def main() -> None:
         return
 
     if args.command == "lock":
-        raw_cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
+        raw_cfg = _loads_strict_json(Path(args.config).read_text(encoding="utf-8"))
         lock_doc = build_mcp_lock(raw_cfg)
-        Path(args.output).write_text(
+        _atomic_write_text(
+            Path(args.output),
             json.dumps(lock_doc.model_dump(), indent=2, sort_keys=True) + "\n",
-            encoding="utf-8",
         )
         print(
             json.dumps(
@@ -532,14 +577,9 @@ def main() -> None:
         _, priv_pem, pub_pem, fp = generate_p256_keypair_pem()
         priv_path = Path(args.out_private)
         pub_path = Path(args.out_public)
-        priv_path.parent.mkdir(parents=True, exist_ok=True)
-        pub_path.parent.mkdir(parents=True, exist_ok=True)
-        priv_path.write_text(priv_pem, encoding="utf-8")
-        try:
-            os.chmod(priv_path, 0o600)
-        except OSError:
-            pass
-        pub_path.write_text(pub_pem, encoding="utf-8")
+        # Create private key atomically with 0o600 permissions before writing any key material
+        _atomic_write_text(priv_path, priv_pem, mode=0o600)
+        _atomic_write_text(pub_path, pub_pem)
         print(
             json.dumps(
                 {
@@ -567,8 +607,7 @@ def main() -> None:
             git_commit=args.git_commit,
         )
         out_path = Path(args.output)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(bundle.model_dump(), indent=2) + "\n", encoding="utf-8")
+        _atomic_write_text(out_path, json.dumps(bundle.model_dump(), indent=2) + "\n")
         print(
             json.dumps(
                 {
@@ -668,7 +707,7 @@ def main() -> None:
 
     if args.command == "verify":
         raw_text = Path(args.config).read_text(encoding="utf-8")
-        raw_cfg = json.loads(raw_text)
+        raw_cfg = _loads_strict_json(raw_text)
         lock_doc = MCPLockDocument.model_validate_json(
             Path(args.lockfile).read_text(encoding="utf-8")
         )
@@ -756,7 +795,10 @@ def main() -> None:
 
     if args.command == "policy-eval":
         engine = PolicyEngine.from_json_file(args.policy)
-        params = json.loads(args.params)
+        params = _loads_strict_json(args.params)
+        if not isinstance(params, dict):
+            print("Error: --params must be a JSON object", file=sys.stderr)
+            sys.exit(2)
         verdict = engine.evaluate(
             tool_name=args.tool, parameters=params, tainted=(not args.untainted)
         )
@@ -772,7 +814,7 @@ def main() -> None:
             signing_key=env_secret.encode("utf-8") if env_secret else None,
         )
         try:
-            events = ledger.list_events()
+            events = ledger.list_events(limit=None)
             ok, issues = ledger.verify_chain()
         finally:
             ledger.close()
@@ -794,7 +836,7 @@ def main() -> None:
     if args.command == "audit-export":
         ledger = SQLiteAuditLedger(args.db)
         try:
-            events = ledger.list_events()
+            events = ledger.list_events(limit=None)
         finally:
             ledger.close()
         if args.format == "cef":
