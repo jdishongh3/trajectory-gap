@@ -120,9 +120,12 @@ def _unwrap_embedded_v4(
             embedded.append(ip_obj.sixtofour)
         if ip_obj.teredo is not None:
             embedded.extend(ip_obj.teredo)
-        if ip_obj in _NAT64_WELL_KNOWN_NET or ip_obj in _NAT64_LOCAL_NET or ip_obj in _SIIT_NET:
-            embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
-        elif ip_obj in _IPV4_COMPAT_NET and int(ip_obj) > 1:
+        if (
+            ip_obj in _NAT64_WELL_KNOWN_NET
+            or ip_obj in _NAT64_LOCAL_NET
+            or ip_obj in _SIIT_NET
+            or (ip_obj in _IPV4_COMPAT_NET and int(ip_obj) > 1)
+        ):
             embedded.append(ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF))
     return embedded
 

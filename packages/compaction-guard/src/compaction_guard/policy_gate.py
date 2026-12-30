@@ -394,9 +394,10 @@ def verify_capability_lineage(
         return False
     if root.max_tier < 0 or not _is_valid_finite_non_negative_number(root.max_amount_usd):
         return False
-    if expected_policy_hash is not None:
-        if root.policy_hash is None or not hmac.compare_digest(root.policy_hash, expected_policy_hash):
-            return False
+    if expected_policy_hash is not None and (
+        root.policy_hash is None or not hmac.compare_digest(root.policy_hash, expected_policy_hash)
+    ):
+        return False
     if now_ns is not None and now_ns > root.expires_at_ns:
         return False
     try:
